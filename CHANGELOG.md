@@ -26,6 +26,32 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.4.2 – 2026-11-28
+
+### Geändert
+- **Abhängigkeiten auf den Stand 2026-11-28 angehoben und gegen die jeweils neueste
+  Version geprüft:** PySide6 >= 6.12 (aktuell 6.12.0), PyMuPDF >= 1.26,<3 (2.x getestet:
+  `get_text("dict")`, `get_pixmap`/`Matrix`, `tobytes("png")` unverändert), ebooklib >= 0.21,
+  python-docx >= 1.2.0, requests >= 2.34, huggingface_hub >= 2.5 (`hf_hub_url` und
+  `get_hf_file_metadata` weiterhin mit gleicher Signatur vorhanden), llama-cpp-python
+  >= 0.3.36 (Streaming-Shape `choices[0].delta.content` bestätigt), rapidocr-onnxruntime
+  >= 1.4, pytest >= 9.
+- Qt-Enum im neuen Stil: `Qt.WaitCursor` → `Qt.CursorShape.WaitCursor` (ab PySide6 6.3
+  empfohlener Enum-Stil).
+- Aufräumen (pyflakes): unbenutzte Imports entfernt (`field` in cache/settings,
+  `Chapter` in epub_builder, `pdf_reader` in pipeline, `json`/`TranslationCache` in
+  test_cli, `requests` in zwei Tests, doppelte `QApplication`-Importzeile in
+  test_gui_smoke), unbenutzte lokale Variablen entfernt (`spine`, `xs`, `orig_run`),
+  unnötige `nonlocal`-Namen gestrichen, OCR-Verfügbarkeit per `importlib.util.find_spec`
+  statt Probe-Import.
+
+### Behoben
+- `CliListener.on_progress` in der CLI nutzte in der Annotation den nicht importierten
+  Namen `ProgressInfo` (fiel wegen `from __future__ import annotations` nie auf);
+  jetzt korrekt aus `pipeline` importiert.
+- **20 `__pycache__`-Dateien aus dem Git-Repository entfernt**, die trotz `.gitignore`
+  eingecheckt waren und ständig Änderungen im Arbeitsverzeichnis meldeten.
+
 ## v1.4.1 – 2026-11-22
 
 ### Behoben

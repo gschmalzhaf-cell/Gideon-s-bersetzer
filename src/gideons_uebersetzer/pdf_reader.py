@@ -269,7 +269,7 @@ def extract_book(
                 paragraph_parts: list[str] = []
 
                 def flush_ocr() -> None:
-                    nonlocal paragraph_parts, prev_y
+                    nonlocal paragraph_parts
                     text = _join_lines(paragraph_parts).strip()
                     if text and not _PAGE_NUMBER_RE.match(text):
                         current.paragraphs.append(Paragraph(text, page_number))

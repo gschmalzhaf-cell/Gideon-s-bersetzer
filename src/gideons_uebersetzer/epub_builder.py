@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ebooklib import epub
 
-from .pdf_reader import Chapter, PdfBook
+from .pdf_reader import PdfBook
 from .translator_base import Chunk
 
 FAILED_NOTE = "Hinweis: Dieser Abschnitt konnte nicht übersetzt werden und ist im Original Englisch geblieben."
@@ -189,7 +189,6 @@ def build_epub(
             chapter_texts[chunk.chapter_index].append(_paragraphs_to_html(translation))
 
     toc_entries = [epub.Link("titlepage.xhtml", "Titel", "titlepage")]
-    spine = [title_item]
     for i, chapter in enumerate(book.chapters):
         translated_heading = chapter_titles_de.get(i)
         raw_title = translated_heading or chapter.title

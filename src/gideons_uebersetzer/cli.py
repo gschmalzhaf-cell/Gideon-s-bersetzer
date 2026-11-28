@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import model_manager, pdf_reader, settings as settings_mod
 from .cache import TranslationCache
-from .pipeline import CancelledError, PipelineListener, TranslationPipeline
+from .pipeline import CancelledError, PipelineListener, ProgressInfo, TranslationPipeline
 from .translator_base import load_glossary
 
 

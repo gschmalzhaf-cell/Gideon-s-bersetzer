@@ -867,7 +867,7 @@ class MainWindow(QMainWindow):
     def _check_update(self) -> None:
         from . import __version__, updater
 
-        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             release = updater.check_for_update()
         except updater.UpdateError as exc:

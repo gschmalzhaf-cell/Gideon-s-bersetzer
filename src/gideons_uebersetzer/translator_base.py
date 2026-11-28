@@ -149,7 +149,7 @@ def split_into_chunks(chapters: list[Chapter], chunk_words: int) -> list[Chunk]:
         current_page = chapter.paragraphs[0].page if chapter.paragraphs else 1
 
         def flush() -> None:
-            nonlocal current_paragraphs, current_words, current_page
+            nonlocal current_paragraphs, current_words
             if current_paragraphs:
                 chunks.append(
                     Chunk(

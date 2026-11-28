@@ -1,7 +1,6 @@
 import threading
 
 import pytest
-import requests
 
 from gideons_uebersetzer import model_manager
 

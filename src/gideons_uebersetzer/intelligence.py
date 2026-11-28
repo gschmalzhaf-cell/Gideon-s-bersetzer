@@ -7,7 +7,6 @@ Alle Funktionen laufen vollständig lokal ohne Internet und ohne Zusatzabhängig
 from __future__ import annotations
 
 import ctypes
-import os
 import platform
 import re
 import subprocess

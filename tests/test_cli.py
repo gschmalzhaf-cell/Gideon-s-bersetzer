@@ -1,8 +1,6 @@
-import json
 import zipfile
 
 from gideons_uebersetzer import cli, settings as settings_mod
-from gideons_uebersetzer.cache import TranslationCache
 
 
 def test_cli_modell_info(monkeypatch, tmp_path, capsys):

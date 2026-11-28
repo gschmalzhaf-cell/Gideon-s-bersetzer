@@ -6,6 +6,7 @@ enthalten und wird zur Laufzeit einmalig geladen.
 
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import dataclass
 
 import pymupdf
@@ -29,9 +30,7 @@ _engine = None
 
 def ocr_available() -> bool:
     try:
-        import rapidocr_onnxruntime  # noqa: F401
-
-        return True
+        return importlib.util.find_spec("rapidocr_onnxruntime") is not None
     except Exception:
         return False
 
@@ -65,7 +64,6 @@ def ocr_page_lines(page: "pymupdf.Page") -> list[OcrLine]:
         rest = entry[1]
         # je nach RapidOCR-Version: [box, text, score] oder [box, (text, score)]
         text = rest[0] if isinstance(rest, (list, tuple)) else rest
-        xs = [p[0] for p in box]
         ys = [p[1] for p in box]
         height = max(ys) - min(ys)
         lines.append(OcrLine(text=text.strip(), y=(min(ys) + max(ys)) / 2, height=height))

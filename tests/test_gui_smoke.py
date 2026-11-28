@@ -12,8 +12,6 @@ try:
 except ImportError as exc:  # Qt-Systembibliotheken fehlen (z. B. headless ohne libGL)
     pytest.skip(f"PySide6 nicht importierbar: {exc}", allow_module_level=True)
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
 from gideons_uebersetzer.main_window import MainWindow, SettingsDialog, SummaryDialog  # noqa: E402
 from gideons_uebersetzer.settings import Settings  # noqa: E402
 from gideons_uebersetzer.wizard import FirstStartWizard  # noqa: E402

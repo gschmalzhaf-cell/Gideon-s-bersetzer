@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import epub_builder, intelligence, pdf_reader
+from . import epub_builder, intelligence
 from .cache import STATUS_DONE, STATUS_FAILED, TranslationCache
 from .pdf_reader import PdfBook
 from .translator_base import (

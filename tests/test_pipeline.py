@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from gideons_uebersetzer import pdf_reader, settings as settings_mod
-from gideons_uebersetzer.cache import STATUS_DONE, STATUS_FAILED, TranslationCache
+from gideons_uebersetzer.cache import TranslationCache
 from gideons_uebersetzer.pipeline import (
     CancelledError,
     PipelineListener,
@@ -100,8 +100,6 @@ def test_pipeline_resume_from_cache(tmp_path, sample_pdf):
     cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path), tool="offline")
     # ersten Lauf: bricht nach dem ersten Chunk ab
     pipe, book = _make_pipeline(tmp_path, sample_pdf, ScriptedTranslator(), cache=cache)
-
-    orig_run = pipe.run
 
     class CancellingListener(PipelineListener):
         def __init__(self):

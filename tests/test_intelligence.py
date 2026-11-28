@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import threading
 import zipfile
-from pathlib import Path
 
 import pymupdf
 
