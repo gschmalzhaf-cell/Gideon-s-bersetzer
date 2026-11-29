@@ -468,3 +468,30 @@ class TranslationPipeline:
 
 class ChunkFailedError(Exception):
     """Ein Abschnitt blieb nach allen Versuchen ohne brauchbares Ergebnis."""
+
+
+def rebuild_epub_from_cache(book, settings, cache) -> Path:
+    """Baut das EPUB erneut aus dem Zwischenspeicher (z. B. nach Post-Editing im Dialog).
+
+    Nutzt nur bereits erfolgreiche Übersetzungen (STATUS_DONE); fehlgeschlagene
+    Abschnitte erscheinen als Notiz im EPUB.
+    """
+    chunks = split_into_chunks(book.chapters, settings.chunk_size)
+    translations: dict[int, str | None] = {}
+    for c in chunks:
+        entry = cache.get(c.index)
+        translations[c.index] = entry.translation if entry is not None and entry.status == STATUS_DONE else None
+    sample = " ".join(c.text for c in chunks[:2])[:1800]
+    target_lang = getattr(settings, "target_lang", "de")
+    if target_lang not in TARGET_LANG_IDS:
+        target_lang = "de"
+    source_lang = intelligence.resolve_source_language(getattr(settings, "source_lang", "auto"), sample, target_lang=target_lang)
+    out_path = settings.resolved_output_dir() / epub_builder.output_filename(
+        book.title, bilingual=bool(getattr(settings, "bilingual", False)), target_lang=target_lang
+    )
+    result = epub_builder.build_epub(
+        book, chunks, translations, out_path,
+        bilingual=bool(getattr(settings, "bilingual", False)),
+        target_lang=target_lang, source_lang=source_lang,
+    )
+    return result.path

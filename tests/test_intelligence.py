@@ -323,3 +323,22 @@ def test_is_likely_language():
     assert intelligence.is_likely_language(de_text, "de") is True
     assert intelligence.is_likely_language(en_text, "de") is False
     assert intelligence.is_likely_language(en_text, "en") is True
+
+
+def test_build_research_messages_and_parse():
+    msgs = intelligence.build_research_messages("mana", source_lang="en", target_lang="de", context="The wizard used all his mana.")
+    assert msgs[0]["role"] == "system"
+    assert "mana" in msgs[1]["content"] and "Deutsch" in msgs[1]["content"] and "Englisch" in msgs[1]["content"]
+    answer = (
+        "Empfehlung: Mana (eingebürgert)\n"
+        "Alternativen: Zauberpunkte, Kraftpunkte\n"
+        "Begründung: In der Fantasy-Literatur hat sich „Mana“ eingebürgert.\n"
+        "Kategorie: Lehnwort"
+    )
+    parsed = intelligence.parse_research_answer(answer)
+    assert parsed["recommendation"] == "Mana (eingebürgert)"
+    assert parsed["category"] == "Lehnwort"
+    assert "Zauberpunkte" in parsed["alternatives"]
+    # Freitext-Fallback
+    parsed2 = intelligence.parse_research_answer("Einfach so übernehmen.")
+    assert parsed2["recommendation"] == "Einfach so übernehmen."

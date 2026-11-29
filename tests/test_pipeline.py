@@ -219,3 +219,30 @@ def test_pipeline_summaries_and_vocab_rows(tmp_path, sample_pdf):
         assert "EPUB/chap_summaries.xhtml" in zf.namelist()
         content = zf.read("EPUB/chap_summaries.xhtml").decode("utf-8")
         assert "Zusammenfassungen" in content
+
+
+def test_rebuild_epub_from_cache(tmp_path, sample_pdf):
+    import zipfile
+
+    from gideons_uebersetzer.pipeline import rebuild_epub_from_cache
+
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), auto_glossary=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=ScriptedTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    result = pipe.run()
+    assert result.chunks_failed == 0
+    # Cache wurde nach erfolgreichem Lauf geleert -> frischen Cache manuell befüllen
+    from gideons_uebersetzer.cache import STATUS_DONE
+
+    cache2 = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    for c in pipe.chunks:
+        cache2.record(c.index, c.text, f"Editierter Text {c.index}.", STATUS_DONE)
+    cache2.save()
+    out = rebuild_epub_from_cache(book, s, cache2)
+    assert out.is_file() and out.name.endswith("(deutsch).epub")
+    with zipfile.ZipFile(out) as zf:
+        chap0 = zf.read("EPUB/chap_0.xhtml").decode("utf-8")
+        assert "Editierter Text" in chap0

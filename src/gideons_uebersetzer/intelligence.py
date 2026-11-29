@@ -357,3 +357,51 @@ def summarize_queue(paths: list[Path], cache_loader=None) -> QueueSummary:
         cached_count=cached,
         missing_count=missing,
     )
+
+
+def build_research_messages(term: str, source_lang: str = "en", target_lang: str = "de", context: str = "") -> list[dict]:
+    """Prompt für die Begriffs-Recherche: wie wird <term> in der Zielsprache gehandhabt?
+
+    Antwortformat (zum Parsen): Empfehlung / Alternativen / Begründung / Kategorie
+    (Eigenname | Lehnwort | wörtliche Übersetzung | Slang | Fachbegriff).
+    """
+    src_name = LANGUAGE_NAMES_DE.get(source_lang, source_lang)
+    tgt_name = LANGUAGE_NAMES_DE.get(target_lang, target_lang)
+    question = (
+        f"Wie wird der Begriff „{term}“ (aus einem {src_name} Text) im {tgt_name} üblicherweise "
+        "behandelt – z. B. Eigenname (nie übersetzen), bereits eingebürgertes Lehnwort, "
+        "wörtliche Übersetzung, Slang/Jugendsprache oder genre-typischer Fachbegriff?\n"
+        "Antworte kurz auf Deutsch, exakt in diesem Format:\n"
+        "Empfehlung: <gängigste Variante>\n"
+        "Alternativen: <1–2 Alternativen, kommagetrennt>\n"
+        "Begründung: <ein Satz>\n"
+        "Kategorie: Eigenname|Lehnwort|wörtliche Übersetzung|Slang|Fachbegriff"
+    )
+    if context:
+        question += f"\n\nKontext im Buch: {context[:300]}"
+    return [
+        {"role": "system", "content": "Du bist ein erfahrener Lektor und Übersetzungsberater."},
+        {"role": "user", "content": question},
+    ]
+
+
+def parse_research_answer(text: str) -> dict:
+    """Parst die strukturierte Recherche-Antwort; bei Freitext fallback auf erste Zeile."""
+    rec = alt = note = cat = ""
+    for line in (text or "").splitlines():
+        m = re.match(r"^\s*(Empfehlung|Alternativen|Begründung|Kategorie)\s*:\s*(.+)$", line, re.IGNORECASE)
+        if not m:
+            continue
+        key = m.group(1).lower()
+        if key == "empfehlung":
+            rec = m.group(2).strip()
+        elif key == "alternativen":
+            alt = m.group(2).strip()
+        elif key == "begründung":
+            note = m.group(2).strip()
+        elif key == "kategorie":
+            cat = m.group(2).strip()
+    if not rec:
+        stripped = (text or "").strip()
+        rec = stripped.splitlines()[0] if stripped else ""
+    return {"recommendation": rec, "alternatives": alt, "reason": note, "category": cat}

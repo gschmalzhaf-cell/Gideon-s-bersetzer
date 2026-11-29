@@ -345,6 +345,70 @@ def _cmd_report(args) -> int:
     return 0
 
 
+def _cmd_recherche(args) -> int:
+    """KI-Recherche zu einem Begriff (lokal oder Mistral-API, je nach Einstellung/Flags)."""
+    from . import intelligence
+
+    settings = settings_mod.load_settings()
+    if args.source_lang:
+        settings.source_lang = args.source_lang
+    if args.target_lang:
+        settings.target_lang = args.target_lang
+    if args.model:
+        settings.model_path = args.model
+
+    ns = argparse.Namespace(tool=args.tool, online=args.online, api_key=args.api_key,
+                            api_model=args.api_model, model=args.model)
+    built = _build_translator(ns, settings)
+    if built is None:
+        return 1
+    translator, _tool = built
+    try:
+        src_lang = intelligence.resolve_source_language(
+            settings.source_lang, (args.context or "") + " " + args.begriff, target_lang=settings.target_lang
+        )
+        messages = intelligence.build_research_messages(
+            args.begriff, source_lang=src_lang, target_lang=settings.target_lang, context=args.context
+        )
+        result = translator.translate_stream(messages, temperature=0.2, cancel_event=threading.Event())
+        raw = result[0] if isinstance(result, tuple) else result
+        from .translator_base import sanitize_translation
+
+        parsed = intelligence.parse_research_answer(sanitize_translation(raw))
+        print(f"Begriff: {args.begriff} ({src_lang} → {settings.target_lang})")
+        print(f"Kategorie:   {parsed['category'] or '–'}")
+        print(f"Empfehlung:  {parsed['recommendation'] or '–'}")
+        if parsed["alternatives"]:
+            print(f"Alternativen: {parsed['alternatives']}")
+        if parsed["reason"]:
+            print(f"Begründung:  {parsed['reason']}")
+        return 0
+    finally:
+        if hasattr(translator, "close"):
+            translator.close()
+
+
+def _cmd_rebuild(args) -> int:
+    """EPUB aus dem vorhandenen Zwischenspeicher neu bauen (ohne neu zu übersetzen)."""
+    from . import document_reader, epub_check
+    from .pipeline import rebuild_epub_from_cache
+
+    settings = settings_mod.load_settings()
+    doc_path = Path(args.dokument)
+    cache = TranslationCache.load(doc_path)
+    if cache is None:
+        print(f"Kein Zwischenspeicher für {doc_path.name} gefunden – nichts zum Neu-Bauen.")
+        return 2
+    book = document_reader.read_book(doc_path, ocr=settings.ocr_enabled,
+                                     ocr_backend=settings.effective_ocr_backend(settings.tool, settings.online_enabled),
+                                     api_key=settings.api_key)
+    out = rebuild_epub_from_cache(book, settings, cache)
+    chk = epub_check.check_epub(out)
+    print(f"EPUB neu erzeugt: {out}")
+    print(chk.summary_line())
+    return 0 if chk.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gideons-uebersetzer",
@@ -400,6 +464,24 @@ def main(argv: list[str] | None = None) -> int:
                                          "(kontaktiert api.github.com bzw. github.com – nur auf ausdrücklichen Aufruf)")
     p_up.add_argument("--check", action="store_true", help="Nur prüfen und melden, nichts herunterladen")
     p_up.set_defaults(func=_cmd_update)
+
+    p_rec = sub.add_parser("recherche", help="KI-Recherche: wie wird ein Begriff in der Zielsprache gehandhabt "
+                                            "(Eigenname, Lehnwort, Slang, Fachbegriff …)?")
+    p_rec.add_argument("begriff", help="der zu recherchierende Begriff")
+    p_rec.add_argument("--context", default="", help="Originalsatz/Kontext aus dem Buch (optional)")
+    p_rec.add_argument("--source-lang", choices=["auto", "en", "fr", "es", "it", "de"], default=None)
+    p_rec.add_argument("--target-lang", choices=["de", "en", "fr", "es", "it"], default=None)
+    p_rec.add_argument("--tool", choices=["offline", "api"], default=None)
+    p_rec.add_argument("--online", action="store_true")
+    p_rec.add_argument("--api-key", default=None)
+    p_rec.add_argument("--api-model", default=None)
+    p_rec.add_argument("--model", default=None)
+    p_rec.set_defaults(func=_cmd_recherche)
+
+    p_rb = sub.add_parser("rebuild", help="EPUB aus vorhandenem Zwischenspeicher neu erzeugen "
+                                          "(z. B. nach manuellem Post-Editing der cache.json)")
+    p_rb.add_argument("dokument", help="Pfad zum Quelldokument (PDF/EPUB/DOCX)")
+    p_rb.set_defaults(func=_cmd_rebuild)
 
     args = parser.parse_args(argv)
     return args.func(args)

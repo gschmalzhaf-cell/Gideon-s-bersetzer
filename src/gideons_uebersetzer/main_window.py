@@ -773,8 +773,11 @@ class MainWindow(QMainWindow):
         self.btn_remove = QPushButton("Auswahl entfernen")
         self.btn_remove.clicked.connect(self._remove_selected)
         self.btn_clear = QPushButton("Liste leeren")
-        self.btn_clear.clicked.connect(self.list_files.clear)
-        for b in (self.btn_add, self.btn_remove, self.btn_clear):
+        self.btn_clear.clicked.connect(self._clear_files)
+        self.btn_postedit = QPushButton("Nachbearbeiten …")
+        self.btn_postedit.setToolTip("Übersetzung eines Dokuments aus der Liste nachbearbeiten (Zwischenspeicher) + KI-Recherche zu Begriffen")
+        self.btn_postedit.clicked.connect(self._post_edit)
+        for b in (self.btn_add, self.btn_remove, self.btn_clear, self.btn_postedit):
             queue_btns.addWidget(b)
         queue_btns.addStretch(1)
 
@@ -1016,6 +1019,17 @@ class MainWindow(QMainWindow):
             if not self.list_files.findItems(p, Qt.MatchFlag.MatchExactly):
                 self.list_files.addItem(p)
         self._save_queue()
+        self._refresh_queue_summary()
+
+    def _post_edit(self) -> None:
+        from .postedit import PostEditDialog
+
+        item = self.list_files.currentItem() or (self.list_files.item(0) if self.list_files.count() else None)
+        if item is None:
+            QMessageBox.information(self, "Nachbearbeiten", "Bitte zuerst ein Dokument in der Warteschlange auswählen.")
+            return
+        dlg = PostEditDialog(Path(item.text()), self.settings, self)
+        dlg.exec()
         self._refresh_queue_summary()
 
     def _remove_selected(self) -> None:

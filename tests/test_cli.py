@@ -112,3 +112,39 @@ def test_cli_uebersetzen_without_args_uses_stored_queue(monkeypatch, tmp_path, s
     # alles done -> keine offenen Einträge mehr -> Exit 2
     rc = cli.main(["uebersetzen"])
     assert rc == 2
+
+
+def test_cli_recherche_with_fake_translator(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
+
+    class ResearchTranslator:
+        def translate_stream(self, messages, temperature, on_token=None, cancel_event=None):
+            return ("Empfehlung: Workflow (Lehnwort)\nAlternativen: Arbeitsablauf\n"
+                    "Begründung: eingebürgert.\nKategorie: Lehnwort", 0)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "_build_translator", lambda args, settings: (ResearchTranslator(), "offline"))
+    rc = cli.main(["recherche", "Workflow", "--target-lang", "de"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Empfehlung:  Workflow (Lehnwort)" in out
+    assert "Lehnwort" in out
+
+
+def test_cli_rebuild_uses_cache(monkeypatch, tmp_path, sample_pdf, capsys):
+    monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(settings_mod, "default_output_dir", lambda: tmp_path / "out")
+
+    from test_pipeline import ScriptedTranslator
+
+    monkeypatch.setattr(cli, "_build_translator", lambda args, settings: (ScriptedTranslator(), "offline"))
+    rc = cli.main(["uebersetzen", str(sample_pdf), "--no-resume", "--no-cover"])
+    assert rc == 0
+    # nach erfolgreichem Lauf ist der Cache geleert -> rebuild ohne Cache schlägt fehl
+    rc = cli.main(["rebuild", str(sample_pdf)])
+    assert rc == 2
+    assert "Kein Zwischenspeicher" in capsys.readouterr().out
