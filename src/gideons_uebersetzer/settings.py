@@ -166,6 +166,7 @@ class Settings:
     target_lang: str = "de"  # "de", "en", "fr", "es", "it"
     style_profile: str = "literary"  # "literary", "nonfiction", "technical"
     bilingual: bool = False  # Zweisprachiges EPUB (Original + Deutsch)
+    summaries: bool = False  # Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen
     auto_glossary: bool = True  # Wiederkehrende Eigennamen vorab als Glossar erkennen
     auto_continue_queue: bool = False  # gespeicherte Warteschlange beim Start automatisch abarbeiten
     first_start_done: bool = False

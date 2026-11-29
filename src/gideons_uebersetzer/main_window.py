@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import epub_check, intelligence, model_manager, pdf_reader, queue_store, report as report_mod
+from . import epub_check, intelligence, model_manager, pdf_reader, queue_store, report as report_mod, vocab_export
 from . import theme as theme_mod
 from .cache import TranslationCache
 from .pipeline import CancelledError, PipelineListener, TranslationPipeline
@@ -453,9 +453,13 @@ class SettingsDialog(QDialog):
         self.chk_auto_glossary.setChecked(settings.auto_glossary)
         form_quality.addRow("Auto-Glossar:", self.chk_auto_glossary)
 
-        self.chk_bilingual = QCheckBox("Zweisprachiges EPUB erzeugen (Original & Deutsch untereinander)")
+        self.chk_bilingual = QCheckBox("Zweisprachiges EPUB erzeugen (Original & Zielsprache untereinander)")
         self.chk_bilingual.setChecked(settings.bilingual)
         form_quality.addRow("Ausgabeformat:", self.chk_bilingual)
+
+        self.chk_summaries = QCheckBox("Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen")
+        self.chk_summaries.setChecked(settings.summaries)
+        form_quality.addRow("Zusammenfassungen:", self.chk_summaries)
 
         self.spin_temp = QDoubleSpinBox()
         self.spin_temp.setRange(0.0, 1.0)
@@ -620,6 +624,7 @@ class SettingsDialog(QDialog):
         s.style_profile = self.cmb_style.currentData()
         s.auto_glossary = self.chk_auto_glossary.isChecked()
         s.bilingual = self.chk_bilingual.isChecked()
+        s.summaries = self.chk_summaries.isChecked()
         s.tool = self.cmb_tool.currentData()
         s.online_enabled = self.chk_online.isChecked()
         s.api_key = self.txt_api_key.text().strip()
@@ -702,6 +707,7 @@ class MainWindow(QMainWindow):
         self.resize(840, 680)
         self.setAcceptDrops(True)
         self._worker: _Worker | None = None
+        self._last_vocab_rows: list = []
 
         central = QWidget(self)
         central.setObjectName("central")  # transparent, damit der Farbverlauf des Fensters sichtbar bleibt
@@ -1183,6 +1189,9 @@ class MainWindow(QMainWindow):
         self._refresh_queue_summary()
         ok = [r for r in results if r["ok"]]
         failed = [r for r in results if not r["ok"]]
+        # Vokabeln des letzten erfolgreichen Laufs für den Export-Button merken
+        self._last_vocab_rows = ok[-1]["result"].vocab_rows if ok else []
+        self.btn_vocab.setEnabled(bool(self._last_vocab_rows))
         # EPUB-Strukturprüfung direkt nach dem Export ins Protokoll schreiben
         for r in ok:
             chk = epub_check.check_epub(r["result"].output_path)
@@ -1209,6 +1218,19 @@ class MainWindow(QMainWindow):
             self, "Warteschlange fertig",
             f"{len(ok)}/{len(results)} erfolgreich, {len(failed)} fehlgeschlagen.\n\n" + "\n".join(lines),
         )
+
+    def _export_vocab(self) -> None:
+        rows = getattr(self, "_last_vocab_rows", [])
+        if not rows:
+            QMessageBox.information(self, "Keine Vokabeln", "Bitte zuerst ein Buch erfolgreich übersetzen.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Vokabeln als Anki-CSV speichern", "vokabeln.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        out = vocab_export.write_vocab_csv(rows, path)
+        QMessageBox.information(self, "Vokabeln exportiert", f"{len(rows)} Einträge gespeichert unter:\n{out}")
 
     def _on_failed(self, message: str) -> None:
         self.btn_start.setEnabled(True)

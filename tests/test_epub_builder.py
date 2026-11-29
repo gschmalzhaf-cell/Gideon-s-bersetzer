@@ -98,3 +98,15 @@ def test_epub_target_lang_english(tmp_path, sample_pdf):
 def test_failed_note_mentions_source_language():
     assert "Englisch" in epub_builder.failed_note("en")
     assert "Deutsch" in epub_builder.failed_note("de")
+
+
+def test_epub_summaries_chapter(tmp_path, sample_pdf):
+    book = pdf_reader.extract_book(sample_pdf)
+    chunks = split_into_chunks(book.chapters, 60)
+    translations = {c.index: f"T {c.index}" for c in chunks}
+    out = tmp_path / "s.epub"
+    epub_builder.build_epub(book, chunks, translations, out, summaries={0: "Kurzfassung Kapitel 1."})
+    with zipfile.ZipFile(out) as zf:
+        assert "EPUB/chap_summaries.xhtml" in zf.namelist()
+        content = zf.read("EPUB/chap_summaries.xhtml").decode("utf-8")
+        assert "Kurzfassung Kapitel 1." in content

@@ -166,6 +166,8 @@ def _cmd_uebersetzen(args) -> int:
         settings.style_profile = args.style
     if args.bilingual:
         settings.bilingual = True
+    if args.summaries:
+        settings.summaries = True
     if args.no_auto_glossary:
         settings.auto_glossary = False
 
@@ -271,6 +273,11 @@ def _cmd_uebersetzen(args) -> int:
             if tool == "api":
                 print(f"An Mistral gesendete Zeichen: {result.chars_sent}")
             print(f"Ausgabedatei: {result.output_path}")
+            if args.export_vocab:
+                from . import vocab_export
+
+                out_csv = vocab_export.write_vocab_csv(result.vocab_rows, args.export_vocab)
+                print(f"Vokabeln exportiert: {out_csv} ({len(result.vocab_rows)} Einträge)")
             from . import epub_check
 
             chk = epub_check.check_epub(result.output_path)
@@ -374,6 +381,10 @@ def main(argv: list[str] | None = None) -> int:
                       help="Stil-Profil: literary (Roman), nonfiction (Sachbuch), technical (Fachbuch)")
     p_tr.add_argument("--bilingual", action="store_true",
                       help="Zweisprachiges EPUB erzeugen (Original & Deutsch untereinander)")
+    p_tr.add_argument("--summaries", action="store_true",
+                      help="Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen")
+    p_tr.add_argument("--export-vocab", default=None, metavar="CSV",
+                      help="Glossar-Vokabeln des Buches als Anki-CSV exportieren")
     p_tr.add_argument("--no-auto-glossary", action="store_true",
                       help="Automatisches Buch-Glossar für Eigennamen deaktivieren")
     p_tr.add_argument("--retry-failed", action="store_true",

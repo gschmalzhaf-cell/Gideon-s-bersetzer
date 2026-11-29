@@ -147,6 +147,7 @@ def build_epub(
     bilingual: bool = False,
     target_lang: str = "de",
     source_lang: str = "en",
+    summaries: dict[int, str] | None = None,
 ) -> EpubResult:
     """Erzeugt die EPUB-Datei. translations[index] = None erzeugt eine Notiz im Kapitel.
 
@@ -229,6 +230,21 @@ def build_epub(
         epub_book.add_item(item)
         epub_book.spine.append(item)
         toc_entries.append(epub.Link(f"chap_{i}.xhtml", title, f"chap{i}"))
+
+    # optionales Extra-Kapitel mit Kapitel-Zusammenfassungen
+    if summaries:
+        body_parts = []
+        for i, chapter in enumerate(book.chapters):
+            if i not in summaries:
+                continue
+            title = chapter_titles_de.get(i) or chapter.title or f"Kapitel {i + 1}"
+            body_parts.append(f"<h2>{html.escape(title)}</h2>\n<p>{html.escape(summaries[i])}</p>")
+        sum_item = epub.EpubHtml(uid="summaries", file_name="chap_summaries.xhtml", lang=lang, title="Zusammenfassungen")
+        sum_item.content = _xhtml("Zusammenfassungen", "<h1>Zusammenfassungen</h1>\n" + "\n".join(body_parts), lang=lang)
+        sum_item.add_item(css_item)
+        epub_book.add_item(sum_item)
+        epub_book.spine.append(sum_item)
+        toc_entries.append(epub.Link("chap_summaries.xhtml", "Zusammenfassungen", "summaries"))
 
     epub_book.add_item(epub.EpubNav())
     epub_book.add_item(epub.EpubNcx())

@@ -202,3 +202,20 @@ def test_pipeline_api_mode_uses_plain_string_content(tmp_path, sample_pdf):
     assert result.chunks_failed == 0
     assert seen and all(len(m) == 2 and m[0]["role"] == "system" for m in seen)
     assert all(isinstance(m[1]["content"], str) for m in seen)
+
+
+def test_pipeline_summaries_and_vocab_rows(tmp_path, sample_pdf):
+    import zipfile
+
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), summaries=True, auto_glossary=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=ScriptedTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    result = pipe.run()
+    assert isinstance(result.vocab_rows, list)
+    with zipfile.ZipFile(result.output_path) as zf:
+        assert "EPUB/chap_summaries.xhtml" in zf.namelist()
+        content = zf.read("EPUB/chap_summaries.xhtml").decode("utf-8")
+        assert "Zusammenfassungen" in content

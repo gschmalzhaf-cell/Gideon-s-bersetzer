@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import epub_builder, intelligence
+from . import epub_builder, intelligence, vocab_export
 from .cache import STATUS_DONE, STATUS_FAILED, TranslationCache
 from .pdf_reader import PdfBook
 from .settings import TARGET_LANG_IDS
@@ -54,6 +54,7 @@ class RunResult:
     chars_sent: int  # nur im API-Betrieb > 0
     resumed: bool
     cancelled: bool
+    vocab_rows: list = field(default_factory=list)  # Glossar-basierte Vokabeln (Anki-Export)
 
 
 class PipelineListener:
@@ -279,6 +280,38 @@ class TranslationPipeline:
             break
         return {}, chars_total
 
+    def _make_summaries(self) -> dict[int, str]:
+        """Erzeugt pro Kapitel eine kurze Zusammenfassung in der Zielsprache."""
+        summaries: dict[int, str] = {}
+        fmt = prompt_format_for(self.settings)
+        tgt_name = intelligence.LANGUAGE_NAMES_DE.get(self.target_lang, self.target_lang)
+        hint = (
+            f"Fasse den folgenden Text (ein Kapitel eines Buches) in höchstens 5 Sätzen "
+            f"auf {tgt_name} zusammen. Antworte nur mit der Zusammenfassung, ohne Einleitung."
+        )
+        for ci in range(len(self.book.chapters)):
+            if self._cancelled():
+                break
+            src = "\n\n".join(c.text for c in self.chunks if c.chapter_index == ci)
+            if not src.strip():
+                continue
+            msgs = build_messages(
+                src[:4000], [], self.glossary[:5], extra_hint=hint, fmt=fmt,
+                style_profile=self.style_profile, source_lang=self.source_lang,
+                target_lang=self.target_lang,
+            )
+            try:
+                res = self.translator.translate_stream(msgs, temperature=0.0, on_token=None, cancel_event=self.cancel_event)
+            except Exception:
+                continue
+            raw = res[0] if isinstance(res, tuple) else res
+            text = sanitize_translation(raw).strip()
+            if text:
+                summaries[ci] = text
+        if summaries:
+            self.listener.on_log(f"{len(summaries)} Kapitel-Zusammenfassung(en) erstellt.")
+        return summaries
+
     def run(self) -> RunResult:
         """Führt die Übersetzung aus. Liefert das Ergebnis; wirft CancelledError bei Abbruch."""
         started = time.monotonic()
@@ -387,6 +420,8 @@ class TranslationPipeline:
         chapter_titles_de, heading_chars = self._translate_chapter_titles()
         chars_sent += heading_chars
 
+        summaries = self._make_summaries() if getattr(self.settings, "summaries", False) else None
+
         first_idx = next((i for i, ch in enumerate(self.book.chapters) if ch.title), None)
         title_de = (
             chapter_titles_de.get(first_idx)
@@ -403,6 +438,9 @@ class TranslationPipeline:
             cover_png=self.cover_png,
             chapter_titles_de=chapter_titles_de,
             bilingual=self.bilingual,
+            target_lang=self.target_lang,
+            source_lang=self.source_lang,
+            summaries=summaries,
         )
         if result.failed_chunks == 0:
             self.cache.clear()
@@ -422,6 +460,7 @@ class TranslationPipeline:
             chars_sent=chars_sent,
             resumed=resumed,
             cancelled=False,
+            vocab_rows=vocab_export.collect_vocab_rows(self.book, self.glossary, translations),
         )
         self.listener.on_finished(run_result)
         return run_result
