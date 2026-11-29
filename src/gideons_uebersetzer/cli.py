@@ -191,7 +191,18 @@ def _cmd_uebersetzen(args) -> int:
         if modus == "OCR":
             print(f"  Seite {page_nr}/{page_total}: OCR (gescannte Seite) …", flush=True)
 
-    documents = [Path(p) for p in args.pdf]
+    from . import queue_store
+
+    stored_entries = None
+    if args.pdf:
+        documents = [Path(p) for p in args.pdf]  # ad-hoc: queue.json wird nicht verändert
+    else:
+        stored_entries = queue_store.load_queue()
+        documents = queue_store.paths_of(stored_entries, only_pending=True)
+        if not documents:
+            print("Keine Dokumente übergeben und keine offenen Einträge in der gespeicherten Warteschlange (queue.json).")
+            return 2
+        print(f"Gespeicherte Warteschlange: {len(documents)} offene(s) Dokument(e) aus queue.json.")
     failures = 0
     cancelled = False
     try:
@@ -208,6 +219,8 @@ def _cmd_uebersetzen(args) -> int:
             except pdf_reader.PdfError as exc:
                 print(f"Fehler: {exc}")
                 failures += 1
+                if stored_entries is not None:
+                    queue_store.mark_status(stored_entries, doc_path, queue_store.STATUS_FAILED)
                 continue
             if doc_path.suffix.lower() == ".pdf":
                 print(f"PDF geladen: {book.title} – {book.page_count} Seiten, {book.word_count} Wörter, "
@@ -258,7 +271,11 @@ def _cmd_uebersetzen(args) -> int:
             if tool == "api":
                 print(f"An Mistral gesendete Zeichen: {result.chars_sent}")
             print(f"Ausgabedatei: {result.output_path}")
+            if stored_entries is not None:
+                queue_store.mark_status(stored_entries, doc_path, queue_store.STATUS_DONE)
     finally:
+        if stored_entries is not None:
+            queue_store.save_queue(stored_entries)
         if translator is not None and hasattr(translator, "close"):
             translator.close()
 
@@ -327,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     p_model.set_defaults(func=_cmd_modell)
 
     p_tr = sub.add_parser("uebersetzen", help="PDF übersetzen und EPUB erzeugen")
-    p_tr.add_argument("pdf", nargs="+", metavar="dokument", help="ein oder mehrere englische Dokumente (PDF/EPUB/DOCX) – Warteschlange, nacheinander abgearbeitet")
+    p_tr.add_argument("pdf", nargs="*", metavar="dokument", help="ein oder mehrere Dokumente (PDF/EPUB/DOCX) – ohne Angabe wird die gespeicherte Warteschlange (queue.json) abgearbeitet")
     p_tr.add_argument("--tool", choices=["offline", "api"], default=None, help="Werkzeug (Standard: aus Einstellungen)")
     p_tr.add_argument("--online", action="store_true", help="Bestätigt den bewussten Online-Betrieb (Mistral-API)")
     p_tr.add_argument("--api-key", default=None, help="Mistral-API-Schlüssel (sonst aus settings.json)")

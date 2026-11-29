@@ -81,3 +81,34 @@ def test_cli_queue_continues_after_failure(monkeypatch, tmp_path, sample_pdf, ca
     out = capsys.readouterr().out
     assert "Fehler" in out
     assert "Warteschlange fertig: 1/2 erfolgreich" in out
+
+
+def test_cli_uebersetzen_without_args_uses_stored_queue(monkeypatch, tmp_path, sample_pdf, capsys):
+    from gideons_uebersetzer import queue_store
+
+    monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(settings_mod, "default_output_dir", lambda: tmp_path / "out")
+    monkeypatch.setattr(queue_store, "app_data_dir", lambda: tmp_path)
+
+    from test_pipeline import ScriptedTranslator
+
+    monkeypatch.setattr(cli, "_build_translator", lambda args, settings: (ScriptedTranslator(), "offline"))
+
+    # leere gespeicherte Queue -> Exit 2 mit Hinweis
+    rc = cli.main(["uebersetzen"])
+    assert rc == 2
+    assert "queue.json" in capsys.readouterr().out
+
+    # Queue mit einem Dokument -> wird abgearbeitet und als done markiert
+    queue_store.save_queue([queue_store.QueueEntry(str(sample_pdf), "pending")])
+    rc = cli.main(["uebersetzen", "--no-resume", "--no-cover"])
+    assert rc == 0
+    entries = queue_store.load_queue()
+    assert entries[0].status == "done"
+    epub_files = list((tmp_path / "out").glob("*.epub"))
+    assert len(epub_files) == 1
+
+    # alles done -> keine offenen Einträge mehr -> Exit 2
+    rc = cli.main(["uebersetzen"])
+    assert rc == 2

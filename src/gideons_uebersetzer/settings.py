@@ -167,6 +167,7 @@ class Settings:
     style_profile: str = "literary"  # "literary", "nonfiction", "technical"
     bilingual: bool = False  # Zweisprachiges EPUB (Original + Deutsch)
     auto_glossary: bool = True  # Wiederkehrende Eigennamen vorab als Glossar erkennen
+    auto_continue_queue: bool = False  # gespeicherte Warteschlange beim Start automatisch abarbeiten
     first_start_done: bool = False
 
     def resolved_model_path(self) -> Path:

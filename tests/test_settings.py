@@ -95,3 +95,10 @@ def test_target_lang_tables_complete():
     assert set(settings.TARGET_LANG_FILENAME) == settings.TARGET_LANG_IDS
     assert set(settings.TARGET_LANG_ADJECTIVE) == settings.TARGET_LANG_IDS
     assert "de" in {sid for sid, _ in settings.SOURCE_LANGUAGES}
+
+
+def test_auto_continue_queue_default_off_and_loaded(tmp_path):
+    assert settings.Settings().auto_continue_queue is False
+    path = tmp_path / "s.json"
+    path.write_text('{"auto_continue_queue": true}', encoding="utf-8")
+    assert settings.load_settings(path).auto_continue_queue is True

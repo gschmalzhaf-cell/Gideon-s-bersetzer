@@ -14,7 +14,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import intelligence, model_manager, pdf_reader, report as report_mod
+from . import intelligence, model_manager, pdf_reader, queue_store, report as report_mod
 from . import theme as theme_mod
 from .cache import TranslationCache
 from .pipeline import CancelledError, PipelineListener, TranslationPipeline
@@ -326,6 +326,12 @@ class SettingsDialog(QDialog):
         glossar_row.addWidget(self.txt_glossar, 1)
         glossar_row.addWidget(btn_glossar)
         form_look.addRow("Glossar-Datei:", glossar_row)
+
+        self.chk_auto_queue = QCheckBox(
+            "Warteschlange beim Start automatisch abarbeiten (queue.json, offene Dokumente)"
+        )
+        self.chk_auto_queue.setChecked(settings.auto_continue_queue)
+        form_look.addRow("Verhalten:", self.chk_auto_queue)
         layout_general.addWidget(grp_look)
 
         grp_mode = QGroupBox("Übersetzungs-Modus")
@@ -610,6 +616,7 @@ class SettingsDialog(QDialog):
         s.theme = self.cmb_theme.currentData()
         s.source_lang = self.cmb_source_lang.currentData()
         s.target_lang = self.cmb_target_lang.currentData()
+        s.auto_continue_queue = self.chk_auto_queue.isChecked()
         s.style_profile = self.cmb_style.currentData()
         s.auto_glossary = self.chk_auto_glossary.isChecked()
         s.bilingual = self.chk_bilingual.isChecked()
@@ -852,6 +859,12 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.grp_run, 1)
 
         self._refresh_tool_label()
+        self._load_persisted_queue()
+        if self.settings.auto_continue_queue:
+            pending = queue_store.paths_of(queue_store.load_queue(), only_pending=True)
+            if pending:
+                # erst rendern lassen, dann automatisch starten
+                QTimer.singleShot(0, self._start)
 
     # --- Anzeige ---
 
@@ -965,6 +978,29 @@ class MainWindow(QMainWindow):
 
     # --- Datei-Dialoge / Drag & Drop ---
 
+    # --- Persistente Warteschlange (queue.json) ---
+
+    def _listed_paths(self) -> list[Path]:
+        return [Path(self.list_files.item(i).text()) for i in range(self.list_files.count())]
+
+    def _load_persisted_queue(self) -> None:
+        """Lädt die gespeicherte Warteschlange in die Liste (Reihenfolge bleibt erhalten)."""
+        entries = queue_store.load_queue()
+        for e in entries:
+            p = e.path
+            if not self.list_files.findItems(p, Qt.MatchFlag.MatchExactly):
+                self.list_files.addItem(p)
+        self._refresh_queue_summary()
+
+    def _save_queue(self) -> None:
+        """Speichert die aktuelle Liste als Warteschlange; Status aus queue.json bleibt erhalten."""
+        old = {str(Path(e.path).expanduser()): e.status for e in queue_store.load_queue()}
+        entries = []
+        for p in self._listed_paths():
+            key = str(p.expanduser())
+            entries.append(queue_store.QueueEntry(path=str(p), status=old.get(key, queue_store.STATUS_PENDING)))
+        queue_store.save_queue(entries)
+
     def _add_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
             self, "Englische Dokumente zur Warteschlange hinzufügen", "",
@@ -973,18 +1009,22 @@ class MainWindow(QMainWindow):
         for p in paths:
             if not self.list_files.findItems(p, Qt.MatchFlag.MatchExactly):
                 self.list_files.addItem(p)
+        self._save_queue()
+        self._refresh_queue_summary()
 
     def _remove_selected(self) -> None:
         for item in self.list_files.selectedItems():
             self.list_files.takeItem(self.list_files.row(item))
+        self._save_queue()
         self._refresh_queue_summary()
 
     def _clear_files(self) -> None:
         self.list_files.clear()
+        self._save_queue()
         self._refresh_queue_summary()
 
     def _refresh_queue_summary(self) -> None:
-        paths = [Path(self.list_files.item(i).text()) for i in range(self.list_files.count())]
+        paths = self._listed_paths()
         if not paths:
             self.lbl_queue_summary.setText("Noch keine Dokumente in der Warteschlange.")
             return
@@ -993,6 +1033,10 @@ class MainWindow(QMainWindow):
             f"{summary.file_count} Dokument(e)",
             f"gesamt {model_manager.format_bytes(summary.total_bytes)}",
         ]
+        status_map = {str(Path(e.path).expanduser()): e.status for e in queue_store.load_queue()}
+        done = sum(1 for p in paths if status_map.get(str(p.expanduser())) == queue_store.STATUS_DONE)
+        if done:
+            parts.append(f"{done} bereits fertig")
         if summary.cached_count:
             parts.append(f"{summary.cached_count} mit Zwischenspeicher (fortsetzbar)")
         if summary.missing_count:
@@ -1024,6 +1068,8 @@ class MainWindow(QMainWindow):
                     self.list_files.addItem(local)
                 added = True
         if added:
+            self._save_queue()
+            self._refresh_queue_summary()
             event.acceptProposedAction()
 
     # --- Einstellungen ---
@@ -1127,6 +1173,14 @@ class MainWindow(QMainWindow):
         self.btn_start.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         self.lbl_eta.setText("")
+        # Status der Warteschlange persistieren (queue.json)
+        entries = queue_store.load_queue()
+        for r in results:
+            queue_store.mark_status(
+                entries, r["path"], queue_store.STATUS_DONE if r["ok"] else queue_store.STATUS_FAILED
+            )
+        queue_store.save_queue(entries)
+        self._refresh_queue_summary()
         ok = [r for r in results if r["ok"]]
         failed = [r for r in results if not r["ok"]]
         self.lbl_status.setText(f"Fertig: {len(ok)}/{len(results)} erfolgreich.")
