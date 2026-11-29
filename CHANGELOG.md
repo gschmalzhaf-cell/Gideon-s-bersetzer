@@ -26,6 +26,11 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.7.0 – 2026-11-29
+
+### Neu
+- **Mistral-Verbindung testen**: neuer CLI-Befehl `python -m gideons_uebersetzer verbindung testen` und neuer Button **„Verbindung testen …“** in den Einstellungen (Reiter „Übersetzungs-Modus“, läuft im Hintergrund). Prüft ohne Buchtext: Erreichbarkeit des Endpoints, Gültigkeit des API-Schlüssels (`GET /v1/models`, HTTP 401 wird klar gemeldet) und ob das konfigurierte Modell antwortet (Mini-Testaufruf mit 8 Token). Bei unbekanntem Modell werden die verfügbaren Modelle als Hilfe ausgegeben. Exit-Code 0/1 für Skripte.
+
 ## v1.6.1 – 2026-11-29
 
 ### Behoben

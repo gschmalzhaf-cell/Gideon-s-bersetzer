@@ -7,7 +7,9 @@ Er wird niemals automatisch aktiviert.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Callable
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
@@ -127,3 +129,122 @@ class ApiTranslator:
 
     def translate(self, messages: list[dict], cancel_event=None) -> tuple[str, int]:
         return self.translate_stream(messages, on_token=None, cancel_event=cancel_event)
+
+
+@dataclass
+class ConnectionCheck:
+    """Ergebnis eines Verbindungs-Tests zur Mistral-API (deutsche, anzeigbare Meldung)."""
+
+    ok: bool
+    message: str
+    details: str = ""
+
+
+def models_endpoint_for(endpoint: str) -> str:
+    """Leitet aus dem Chat-Completions-Endpoint die URL von GET /v1/models ab."""
+    parts = urlsplit(endpoint)
+    path = (parts.path or "/").rstrip("/") or "/"
+    if path.endswith("/chat/completions"):
+        path = path[: -len("/chat/completions")]
+    if not path.endswith("/v1"):
+        path = path.rstrip("/") + "/v1"
+    return urlunsplit((parts.scheme, parts.netloc, path + "/models", "", ""))
+
+
+def check_connection(
+    api_key: str,
+    model: str,
+    endpoint: str,
+    connect_timeout: int = CONNECT_TIMEOUT,
+    read_timeout: int = 60,
+) -> ConnectionCheck:
+    """Prüft die Mistral-API-Verbindung, ohne Buchtext zu übertragen.
+
+    1. GET /v1/models – prüft Erreichbarkeit + API-Schlüssel (HTTP 401 = ungültiger Schlüssel).
+    2. Mini-Chat-Testaufruf mit dem konfigurierten Modell (max_tokens=8) – prüft, ob das
+       Modell mit diesem Schlüssel nutzbar ist.
+
+    Liefert ein ConnectionCheck mit deutscher, anzeigbarer Meldung.
+    """
+    if not api_key:
+        return ConnectionCheck(
+            False,
+            "Es ist kein API-Schl\u00fcssel eingetragen.",
+            "Schl\u00fcssel in den Einstellungen (bzw. CLI --api-key) hinterlegen \u2013 siehe console.mistral.ai/api-keys.",
+        )
+    headers = {"Authorization": f"Bearer {api_key}"}
+    models_url = models_endpoint_for(endpoint)
+
+    # Schritt 1: Modell-Liste (leichtgewichtig, kein Chat)
+    try:
+        resp = requests.get(models_url, headers=headers, timeout=(connect_timeout, read_timeout))
+    except requests.Timeout:
+        return ConnectionCheck(False, f"Zeit\u00fcberschreitung bei der Verbindung zu {models_url}.", f"Endpoint: {endpoint}")
+    except requests.RequestException as exc:
+        return ConnectionCheck(False, f"Die Mistral-API ist nicht erreichbar: {exc}", f"Endpoint: {endpoint}")
+    if resp.status_code == 401:
+        return ConnectionCheck(
+            False,
+            "Der API-Schl\u00fcssel wurde abgelehnt (HTTP 401).",
+            "Schl\u00fcssel in console.mistral.ai/api-keys pr\u00fcfen (gel\u00f6scht, abgelaufen, falscher Workspace?).",
+        )
+    if resp.status_code == 429:
+        return ConnectionCheck(False, "Zu viele Anfragen bei Mistral (HTTP 429) \u2013 bitte kurz warten und erneut versuchen.", "")
+    if resp.status_code != 200:
+        return ConnectionCheck(False, f"Modell-Liste antwortet mit HTTP {resp.status_code}.", resp.text[:200])
+    try:
+        model_ids = sorted(
+            str(m.get("id", "")) for m in (resp.json().get("data") or []) if isinstance(m, dict) and m.get("id")
+        )
+    except ValueError:
+        model_ids = []
+
+    # Schritt 2: Mini-Chat mit dem konfigurierten Modell
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": "Antworte ausschlie\u00dflich mit: OK"}],
+        "max_tokens": 8,
+        "temperature": 0.0,
+        "stream": False,
+    }
+    try:
+        resp2 = requests.post(
+            endpoint,
+            json=payload,
+            headers={**headers, "Content-Type": "application/json"},
+            timeout=(connect_timeout, read_timeout),
+        )
+    except requests.Timeout:
+        return ConnectionCheck(False, f"Zeit\u00fcberschreitung beim Testaufruf an {endpoint}.", "")
+    except requests.RequestException as exc:
+        return ConnectionCheck(False, f"Der Testaufruf ist fehlgeschlagen: {exc}", f"Endpoint: {endpoint}")
+    if resp2.status_code == 401:
+        return ConnectionCheck(
+            False, "Der API-Schl\u00fcssel wurde beim Testaufruf abgelehnt (HTTP 401).",
+            "Schl\u00fcssel in console.mistral.ai/api-keys pr\u00fcfen.",
+        )
+    if resp2.status_code != 200:
+        try:
+            detail = resp2.json().get("message", "") or resp2.text[:200]
+        except ValueError:
+            detail = resp2.text[:200]
+        if model_ids and model not in model_ids:
+            avail = ", ".join(model_ids[:10]) + (" \u2026" if len(model_ids) > 10 else "")
+            return ConnectionCheck(
+                False,
+                f"Modell \u201e{model}\u201c ist mit diesem Schl\u00fcssel nicht verf\u00fcgbar (HTTP {resp2.status_code}).",
+                f"Verf\u00fcgbare Modelle: {avail}",
+            )
+        return ConnectionCheck(False, f"Testaufruf fehlgeschlagen (HTTP {resp2.status_code}).", detail)
+    try:
+        data = resp2.json()
+        msg = (data.get("choices") or [{}])[0].get("message", {})
+        answer = content_to_str(msg.get("content")).strip() or "OK"
+        usage = data.get("usage") or {}
+        prompt_tokens = usage.get("prompt_tokens")
+    except (ValueError, IndexError, AttributeError):
+        answer, prompt_tokens = "OK", None
+    details = f"{len(model_ids)} Modelle verf\u00fcgbar"
+    if prompt_tokens is not None:
+        details += f" \u00b7 Testaufruf: {prompt_tokens} Prompt-Tokens"
+    return ConnectionCheck(True, f"Verbindung OK \u2013 Modell \u201e{model}\u201c antwortet (\u201e{answer}\u201c).", details)

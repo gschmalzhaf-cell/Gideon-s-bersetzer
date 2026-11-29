@@ -415,6 +415,22 @@ def _cmd_rebuild(args) -> int:
     return 0 if chk.ok else 1
 
 
+def _cmd_verbindung(args) -> int:
+    """Prüft die Mistral-API-Verbindung (GET /v1/models + Mini-Testaufruf mit dem Modell)."""
+    from .translator_api import check_connection
+
+    settings = settings_mod.load_settings()
+    key = args.api_key or settings.api_key
+    model = args.api_model or settings.api_model
+    endpoint = args.endpoint or settings.api_endpoint
+    print(f"Teste Verbindung: {endpoint} (Modell: {model}) …")
+    result = check_connection(key, model, endpoint)
+    print(("OK: " if result.ok else "FEHLER: ") + result.message)
+    if result.details:
+        print(result.details)
+    return 0 if result.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gideons-uebersetzer",
@@ -491,6 +507,14 @@ def main(argv: list[str] | None = None) -> int:
                                           "(z. B. nach manuellem Post-Editing der cache.json)")
     p_rb.add_argument("dokument", help="Pfad zum Quelldokument (PDF/EPUB/DOCX)")
     p_rb.set_defaults(func=_cmd_rebuild)
+
+    p_conn = sub.add_parser("verbindung", help="Mistral-API-Verbindung testen (Schlüssel, Erreichbarkeit, Modell) – "
+                                               "es wird kein Buchtext übertragen, nur eine Mini-Testanfrage")
+    p_conn.add_argument("api_cmd", choices=["testen"], help="testen = Erreichbarkeit + API-Schlüssel + Modell prüfen")
+    p_conn.add_argument("--api-key", default=None, help="Mistral-API-Schlüssel (Standard: aus settings.json)")
+    p_conn.add_argument("--api-model", default=None, help="API-Modellname (Standard: aus Einstellungen)")
+    p_conn.add_argument("--endpoint", default=None, help="API-Endpoint (Standard: aus Einstellungen)")
+    p_conn.set_defaults(func=_cmd_verbindung)
 
     args = parser.parse_args(argv)
     return args.func(args)

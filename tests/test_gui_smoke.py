@@ -213,3 +213,42 @@ def test_settings_and_summary_v140_controls(qapp, tmp_path):
     qapp.processEvents()
 
 
+
+
+def test_settings_dialog_api_connection_test(qapp, monkeypatch):
+    """Button 'Verbindung testen' im Modus-Reiter: prüft Mistral-API im Hintergrund und zeigt das Ergebnis."""
+    import time
+
+    from gideons_uebersetzer import translator_api
+
+    class R:
+        ok = True
+        message = "Verbindung OK – Modell antwortet."
+        details = "3 Modelle verfügbar"
+
+    monkeypatch.setattr(translator_api, "check_connection", lambda *a, **k: R())
+    dlg = SettingsDialog(Settings(tool="api", online_enabled=True, api_key="k", api_model="mistral-small-latest"))
+    assert dlg.btn_api_test.isEnabled()
+    assert dlg.btn_api_test.isVisible() or True  # offscreen: Sichtbarkeit egal, Zustand zählt
+    dlg._test_api_connection()
+    assert not dlg.btn_api_test.isEnabled()  # läuft gerade
+    for _ in range(200):
+        qapp.processEvents()
+        if dlg.lbl_api_test.text().startswith("OK"):
+            break
+        time.sleep(0.01)
+    text = dlg.lbl_api_test.text()
+    assert text.startswith("OK – Verbindung OK"), text
+    assert "3 Modelle" in text
+    assert dlg.btn_api_test.isEnabled()  # nach Abschluss wieder freigegeben
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+
+def test_settings_dialog_api_test_disabled_in_offline_mode(qapp):
+    dlg = SettingsDialog(Settings(tool="offline", online_enabled=False))
+    assert not dlg.btn_api_test.isEnabled()
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()

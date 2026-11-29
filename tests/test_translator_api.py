@@ -143,3 +143,111 @@ def test_chars_sent_with_list_message_content(monkeypatch):
     ]
     _text, chars = make_translator().translate(messages)
     assert chars == 5
+
+
+# --- check_connection (Mistral-Verbindungstest) ---
+
+def _models_response(ids=("mistral-small-latest", "mistral-large-latest")):
+    return FakeStreamResponse(200, json_body={"data": [{"id": i} for i in ids]})
+
+
+def _chat_response(content="OK"):
+    return FakeStreamResponse(200, json_body={
+        "choices": [{"message": {"role": "assistant", "content": content}}],
+        "usage": {"prompt_tokens": 12},
+    })
+
+
+def test_models_endpoint_for():
+    from gideons_uebersetzer.translator_api import models_endpoint_for
+
+    assert models_endpoint_for("https://api.mistral.ai/v1/chat/completions") == "https://api.mistral.ai/v1/models"
+    assert models_endpoint_for("https://api.mistral.ai/v1/chat/completions/") == "https://api.mistral.ai/v1/models"
+    assert models_endpoint_for("https://proxy.example.com/custom/chat/completions") == "https://proxy.example.com/custom/v1/models"
+
+
+def test_check_connection_ok(monkeypatch):
+    from gideons_uebersetzer.translator_api import check_connection
+
+    calls = []
+
+    def fake_get(url, headers=None, timeout=None):
+        calls.append(("GET", url, headers.get("Authorization")))
+        return _models_response()
+
+    def fake_post(url, json=None, headers=None, timeout=None, stream=False):
+        calls.append(("POST", url, json["model"], json["max_tokens"]))
+        assert json["stream"] is False
+        return _chat_response()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(requests, "post", fake_post)
+    res = check_connection("key", "mistral-large-latest", "https://api.mistral.ai/v1/chat/completions")
+    assert res.ok
+    assert "mistral-large-latest" in res.message
+    assert "2 Modelle" in res.details
+    assert calls[0] == ("GET", "https://api.mistral.ai/v1/models", "Bearer key")
+    assert ("POST", "https://api.mistral.ai/v1/chat/completions", "mistral-large-latest", 8) in calls
+
+
+def test_check_connection_ok_with_chunk_list_answer(monkeypatch):
+    """Mini-Testaufruf mit content als Content-Chunk-Liste darf nicht crashen."""
+    from gideons_uebersetzer.translator_api import check_connection
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _models_response())
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _chat_response([{"type": "text", "text": "OK"}]))
+    res = check_connection("key", "mistral-small-latest", "https://api.mistral.ai/v1/chat/completions")
+    assert res.ok
+    assert "OK" in res.message
+
+
+def test_check_connection_no_key():
+    from gideons_uebersetzer.translator_api import check_connection
+
+    res = check_connection("", "m", "https://api.mistral.ai/v1/chat/completions")
+    assert not res.ok
+    assert "kein API-Schl\u00fcssel" in res.message
+
+
+def test_check_connection_401(monkeypatch):
+    from gideons_uebersetzer.translator_api import check_connection
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: FakeStreamResponse(401, json_body={"message": "bad key"}))
+    res = check_connection("bad", "m", "https://api.mistral.ai/v1/chat/completions")
+    assert not res.ok
+    assert "401" in res.message
+
+
+def test_check_connection_unreachable(monkeypatch):
+    from gideons_uebersetzer.translator_api import check_connection
+
+    def fake_get(*a, **k):
+        raise requests.ConnectionError("no route to host")
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    res = check_connection("key", "m", "https://api.mistral.ai/v1/chat/completions")
+    assert not res.ok
+    assert "nicht erreichbar" in res.message
+
+
+def test_check_connection_timeout(monkeypatch):
+    from gideons_uebersetzer.translator_api import check_connection
+
+    def fake_get(*a, **k):
+        raise requests.Timeout("slow")
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    res = check_connection("key", "m", "https://api.mistral.ai/v1/chat/completions")
+    assert not res.ok
+    assert "Zeit\u00fcberschreitung" in res.message
+
+
+def test_check_connection_unknown_model_lists_available(monkeypatch):
+    from gideons_uebersetzer.translator_api import check_connection
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _models_response(("mistral-small-latest",)))
+    monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(404, json_body={"message": "model not found"}))
+    res = check_connection("key", "gibts-nicht", "https://api.mistral.ai/v1/chat/completions")
+    assert not res.ok
+    assert "nicht verf\u00fcgbar" in res.message
+    assert "mistral-small-latest" in res.details  # verfügbare Modelle als Hilfe

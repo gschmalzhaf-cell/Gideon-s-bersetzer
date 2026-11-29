@@ -148,3 +148,32 @@ def test_cli_rebuild_uses_cache(monkeypatch, tmp_path, sample_pdf, capsys):
     rc = cli.main(["rebuild", str(sample_pdf)])
     assert rc == 2
     assert "Kein Zwischenspeicher" in capsys.readouterr().out
+
+
+def test_cli_verbindung_testen(monkeypatch, tmp_path, capsys):
+    from gideons_uebersetzer import translator_api
+
+    monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
+
+    class R:
+        ok = True
+        message = "Verbindung OK – Modell antwortet."
+        details = "3 Modelle verfügbar"
+
+    monkeypatch.setattr(translator_api, "check_connection", lambda *a, **k: R())
+    rc = cli.main(["verbindung", "testen"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "OK:" in out and "Verbindung OK" in out and "3 Modelle" in out
+
+    class RBad:
+        ok = False
+        message = "Der API-Schlüssel wurde abgelehnt (HTTP 401)."
+        details = ""
+
+    monkeypatch.setattr(translator_api, "check_connection", lambda *a, **k: RBad())
+    rc = cli.main(["verbindung", "testen", "--api-key", "falsch"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "FEHLER:" in out and "401" in out

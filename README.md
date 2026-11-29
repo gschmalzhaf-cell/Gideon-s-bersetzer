@@ -70,6 +70,11 @@ python -m gideons_uebersetzer uebersetzen buch.pdf --retry-failed
 python -m gideons_uebersetzer uebersetzen buch.pdf --tool api --online --api-key ...
 python -m gideons_uebersetzer uebersetzen buch.pdf --target-lang en     # Zielsprache wählen (Standard: Deutsch)
 
+# Mistral-API-Verbindung testen (Schlüssel, Erreichbarkeit, Modell – ohne Buchtext;
+# in der GUI: Einstellungen → Übersetzungs-Modus → „Verbindung testen …“)
+python -m gideons_uebersetzer verbindung testen
+python -m gideons_uebersetzer verbindung testen --api-key ... --api-model mistral-large-latest
+
 # Diagnose-Report (ohne API-Schlüssel / Buchinhalte) & manuelles Update
 python -m gideons_uebersetzer report
 python -m gideons_uebersetzer update --check

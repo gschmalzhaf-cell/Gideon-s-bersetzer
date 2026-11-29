@@ -237,6 +237,27 @@ class _UpdateWorker(QObject):
         self.finished.emit(str(dest))
 
 
+class _ApiTestWorker(QObject):
+    """Prüft die Mistral-API-Verbindung im Hintergrund (blockiert die GUI nicht)."""
+
+    done = Signal(object)  # translator_api.ConnectionCheck
+
+    def __init__(self, api_key: str, model: str, endpoint: str):
+        super().__init__()
+        self.api_key = api_key
+        self.model = model
+        self.endpoint = endpoint
+
+    def run(self) -> None:
+        from .translator_api import ConnectionCheck, check_connection
+
+        try:
+            result = check_connection(self.api_key, self.model, self.endpoint)
+        except Exception as exc:
+            result = ConnectionCheck(False, f"Unerwarteter Fehler: {exc}")
+        self.done.emit(result)
+
+
 class _GuiListener(PipelineListener):
     def __init__(self, worker: _Worker):
         self.worker = worker
@@ -362,6 +383,20 @@ class SettingsDialog(QDialog):
         form_mode.addRow("API-Schlüssel:", self.txt_api_key)
         self.txt_api_model = QLineEdit(settings.api_model)
         form_mode.addRow("API-Modell:", self.txt_api_model)
+        api_btn_row = QHBoxLayout()
+        self.btn_api_test = QPushButton("Verbindung testen …")
+        self.btn_api_test.setToolTip(
+            "Prüft die Mistral-API: Erreichbarkeit, API-Schlüssel (GET /v1/models) und ob das "
+            "konfigurierte Modell antwortet (Mini-Testaufruf). Es wird kein Buchtext übertragen."
+        )
+        self.btn_api_test.clicked.connect(self._test_api_connection)
+        api_btn_row.addWidget(self.btn_api_test)
+        api_btn_row.addStretch(1)
+        form_mode.addRow("", api_btn_row)
+        self.lbl_api_test = QLabel("")
+        self.lbl_api_test.setObjectName("hintLabel")
+        self.lbl_api_test.setWordWrap(True)
+        form_mode.addRow("", self.lbl_api_test)
         layout_general.addWidget(grp_mode)
         layout_general.addStretch(1)
 
@@ -521,6 +556,7 @@ class SettingsDialog(QDialog):
         online = self.chk_online.isChecked()
         self.txt_api_key.setEnabled(is_api or online)
         self.txt_api_model.setEnabled(is_api or online)
+        self.btn_api_test.setEnabled(is_api or online)
 
     def _pick_glossar(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Glossar-Datei wählen", "", "Textdateien (*.txt);;Alle Dateien (*)")
@@ -618,6 +654,33 @@ class SettingsDialog(QDialog):
     def _rerun_wizard(self) -> None:
         wiz = FirstStartWizard(self.settings, self)
         wiz.exec()
+
+    def _test_api_connection(self) -> None:
+        """Mistral-Verbindung im Hintergrund testen und das Ergebnis im Dialog anzeigen."""
+        key = self.txt_api_key.text().strip()
+        model = self.txt_api_model.text().strip() or self.settings.api_model
+        endpoint = self.settings.api_endpoint
+        self.btn_api_test.setEnabled(False)
+        self.lbl_api_test.setText(f"Teste Verbindung zu {endpoint} (Modell: {model}) …")
+        worker = _ApiTestWorker(key, model, endpoint)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        self._api_test_worker = worker
+        self._api_test_thread = thread
+
+        def _finish(result) -> None:
+            thread.quit()
+            thread.wait(5000)
+            prefix = "OK – " if result.ok else "Fehler – "
+            text = prefix + result.message
+            if result.details:
+                text += f"\n{result.details}"
+            self.lbl_api_test.setText(text)
+            self._sync_mode_fields()
+
+        worker.done.connect(_finish)
+        thread.start()
 
     def _accept(self) -> None:
         s = self.settings
