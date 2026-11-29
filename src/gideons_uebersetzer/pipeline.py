@@ -55,6 +55,7 @@ class RunResult:
     resumed: bool
     cancelled: bool
     vocab_rows: list = field(default_factory=list)  # Glossar-basierte Vokabeln (Anki-Export)
+    audio_dir: str = ""  # Hörbuch-Ordner (WAVs), falls TTS aktiv und erfolgreich
 
 
 class PipelineListener:
@@ -442,6 +443,31 @@ class TranslationPipeline:
             source_lang=self.source_lang,
             summaries=summaries,
         )
+        # optional Hörbuch (Piper-TTS, WAV pro Kapitel) – nach dem EPUB-Export
+        audio_dir = ""
+        if getattr(self.settings, "tts", False):
+            from . import tts
+
+            try:
+                voice_id = tts.voice_id_for_lang(self.target_lang, getattr(self.settings, "tts_voice", ""))
+                speed = float(getattr(self.settings, "tts_speed", 1.0) or 1.0)
+                audio_dir = str(
+                    tts.synthesize_book(
+                        self.book,
+                        self.chunks,
+                        translations,
+                        self.output_path.parent / f"{self.output_path.stem} (hörbuch)",
+                        voice_id=voice_id,
+                        speed=speed,
+                        progress_cb=lambda i, n: self.listener.on_log(f"Hörbuch: Kapitel {i}/{n} vertont."),
+                    )
+                )
+                self.listener.on_log(f"Hörbuch fertig: {audio_dir}")
+            except tts.TtsUnavailableError as exc:
+                self.listener.on_log(f"TTS übersprungen: {exc}")
+            except Exception as exc:
+                self.listener.on_log(f"TTS fehlgeschlagen ({exc}) – EPUB ist trotzdem fertig.")
+
         if result.failed_chunks == 0:
             self.cache.clear()
         else:
@@ -461,6 +487,7 @@ class TranslationPipeline:
             resumed=resumed,
             cancelled=False,
             vocab_rows=vocab_export.collect_vocab_rows(self.book, self.glossary, translations),
+            audio_dir=audio_dir,
         )
         self.listener.on_finished(run_result)
         return run_result

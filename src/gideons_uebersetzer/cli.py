@@ -168,6 +168,10 @@ def _cmd_uebersetzen(args) -> int:
         settings.bilingual = True
     if args.summaries:
         settings.summaries = True
+    if args.tts:
+        settings.tts = True
+    if args.tts_voice:
+        settings.tts_voice = args.tts_voice
     if args.no_auto_glossary:
         settings.auto_glossary = False
 
@@ -278,6 +282,8 @@ def _cmd_uebersetzen(args) -> int:
 
                 out_csv = vocab_export.write_vocab_csv(result.vocab_rows, args.export_vocab)
                 print(f"Vokabeln exportiert: {out_csv} ({len(result.vocab_rows)} Einträge)")
+            if result.audio_dir:
+                print(f"Hörbuch: {result.audio_dir}")
             from . import epub_check
 
             chk = epub_check.check_epub(result.output_path)
@@ -447,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
                       help="Zweisprachiges EPUB erzeugen (Original & Deutsch untereinander)")
     p_tr.add_argument("--summaries", action="store_true",
                       help="Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen")
+    p_tr.add_argument("--tts", action="store_true",
+                      help="Hörbuch erzeugen (WAV pro Kapitel via lokaler Piper-TTS; Stimme wird einmalig geladen)")
+    p_tr.add_argument("--tts-voice", default=None, help="Piper-Stimme, z. B. de_DE-thorsten-medium (Standard: je Zielsprache)")
     p_tr.add_argument("--export-vocab", default=None, metavar="CSV",
                       help="Glossar-Vokabeln des Buches als Anki-CSV exportieren")
     p_tr.add_argument("--no-auto-glossary", action="store_true",

@@ -461,6 +461,10 @@ class SettingsDialog(QDialog):
         self.chk_summaries.setChecked(settings.summaries)
         form_quality.addRow("Zusammenfassungen:", self.chk_summaries)
 
+        self.chk_tts = QCheckBox("Hörbuch erzeugen (WAV pro Kapitel, lokale Piper-TTS – pip install piper-tts nötig)")
+        self.chk_tts.setChecked(settings.tts)
+        form_quality.addRow("Hörbuch:", self.chk_tts)
+
         self.spin_temp = QDoubleSpinBox()
         self.spin_temp.setRange(0.0, 1.0)
         self.spin_temp.setSingleStep(0.05)
@@ -625,6 +629,7 @@ class SettingsDialog(QDialog):
         s.auto_glossary = self.chk_auto_glossary.isChecked()
         s.bilingual = self.chk_bilingual.isChecked()
         s.summaries = self.chk_summaries.isChecked()
+        s.tts = self.chk_tts.isChecked()
         s.tool = self.cmb_tool.currentData()
         s.online_enabled = self.chk_online.isChecked()
         s.api_key = self.txt_api_key.text().strip()

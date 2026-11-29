@@ -167,6 +167,9 @@ class Settings:
     style_profile: str = "literary"  # "literary", "nonfiction", "technical"
     bilingual: bool = False  # Zweisprachiges EPUB (Original + Deutsch)
     summaries: bool = False  # Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen
+    tts: bool = False  # Hörbuch erzeugen (WAV pro Kapitel via Piper, optional installiert)
+    tts_voice: str = ""  # leer = Default-Stimme je Zielsprache (z. B. de_DE-thorsten-medium)
+    tts_speed: float = 1.0  # 1.0 = normal, >1 schneller
     auto_glossary: bool = True  # Wiederkehrende Eigennamen vorab als Glossar erkennen
     auto_continue_queue: bool = False  # gespeicherte Warteschlange beim Start automatisch abarbeiten
     first_start_done: bool = False

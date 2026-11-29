@@ -246,3 +246,21 @@ def test_rebuild_epub_from_cache(tmp_path, sample_pdf):
     with zipfile.ZipFile(out) as zf:
         chap0 = zf.read("EPUB/chap_0.xhtml").decode("utf-8")
         assert "Editierter Text" in chap0
+
+
+def test_pipeline_tts_audio_dir(monkeypatch, tmp_path, sample_pdf):
+    from test_tts import _install_fake_piper
+
+    _install_fake_piper(monkeypatch, tmp_path)
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), tts=True, auto_glossary=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=ScriptedTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    result = pipe.run()
+    assert result.audio_dir
+    from pathlib import Path
+
+    adir = Path(result.audio_dir)
+    assert adir.is_dir() and list(adir.glob("*.wav")) and (adir / "playlist.m3u").is_file()
