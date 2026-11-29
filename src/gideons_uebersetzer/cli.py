@@ -271,6 +271,12 @@ def _cmd_uebersetzen(args) -> int:
             if tool == "api":
                 print(f"An Mistral gesendete Zeichen: {result.chars_sent}")
             print(f"Ausgabedatei: {result.output_path}")
+            from . import epub_check
+
+            chk = epub_check.check_epub(result.output_path)
+            print(chk.summary_line())
+            for e in chk.errors[:5]:
+                print(f"  FEHLER: {e}")
             if stored_entries is not None:
                 queue_store.mark_status(stored_entries, doc_path, queue_store.STATUS_DONE)
     finally:

@@ -14,7 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, model_manager
+from . import __version__, epub_check, model_manager
 from .cache import STATUS_DONE, STATUS_FAILED
 from .settings import LEGACY_HF_FILENAMES, MODEL_PRESETS, Settings, cache_dir, models_dir, model_preset_index
 
@@ -123,6 +123,22 @@ def build_report(settings: Settings, log_lines: list[str] | None = None) -> str:
             md.append(f"- Abschnitt {f['index'] + 1}: {f['problem']}")
             md.append(f"  Quelltext (erste 300 Zeichen): {f['source_excerpt']!r}")
         md.append("")
+    md.append("## Letztes EPUB (Strukturprüfung)")
+    md.append("")
+    last_epub = epub_check.latest_epub_in(settings.resolved_output_dir())
+    if last_epub is None:
+        md.append("_Noch kein EPUB im Zielordner._")
+    else:
+        res = epub_check.check_epub(last_epub)
+        md.append(f"- Datei: `{last_epub}`")
+        md.append(f"- Ergebnis: {'OK' if res.ok else 'FEHLER'} ({len(res.errors)} Fehler, {len(res.warnings)} Warnungen)")
+        for d in res.details:
+            md.append(f"  - {d}")
+        for w in res.warnings[:20]:
+            md.append(f"  - Warnung: {w}")
+        for e in res.errors[:20]:
+            md.append(f"  - FEHLER: {e}")
+    md.append("")
     md.append("## Log (letzte Zeilen)")
     md.append("")
     md.append("```")

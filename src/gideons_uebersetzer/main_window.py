@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import intelligence, model_manager, pdf_reader, queue_store, report as report_mod
+from . import epub_check, intelligence, model_manager, pdf_reader, queue_store, report as report_mod
 from . import theme as theme_mod
 from .cache import TranslationCache
 from .pipeline import CancelledError, PipelineListener, TranslationPipeline
@@ -1183,6 +1183,12 @@ class MainWindow(QMainWindow):
         self._refresh_queue_summary()
         ok = [r for r in results if r["ok"]]
         failed = [r for r in results if not r["ok"]]
+        # EPUB-Strukturprüfung direkt nach dem Export ins Protokoll schreiben
+        for r in ok:
+            chk = epub_check.check_epub(r["result"].output_path)
+            self.txt_log.appendPlainText(chk.summary_line())
+            for e in chk.errors[:5]:
+                self.txt_log.appendPlainText("  FEHLER: " + e)
         self.lbl_status.setText(f"Fertig: {len(ok)}/{len(results)} erfolgreich.")
         if len(results) == 1 and ok:
             result = ok[0]["result"]
