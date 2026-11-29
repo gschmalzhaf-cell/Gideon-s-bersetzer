@@ -7,7 +7,11 @@ ebooklib>=0.21         # EPUB-Ausgabe und EPUB-Eingabe (ab 0.21: Python >= 3.10,
 python-docx>=1.2.0     # DOCX-Eingabe
 requests>=2.34         # Mistral-API (Notnagel) und Modell-Download
 huggingface_hub>=2.5   # Modell-Download von Hugging Face (hf_hub_url/get_hf_file_metadata weiterhin vorhanden)
-llama-cpp-python>=0.3.36 # Offline-Übersetzung (GGUF; create_chat_completion-Streaming verifiziert)
+# Offline-Übersetzung (GGUF). WICHTIG: <0.3.36 pinnen – ab 0.3.36 dispatchen die Wheels
+# AVX-512-Varianten (ggml-cpu-sapphirerapids), die auf CPUs ohne echtes AVX-512 hart crashen
+# (0xC000001D / SIGILL, z. B. Azure-/GitHub-Runner mit hypervisor-seitig maskiertem AVX-512
+# seit Nov 2026). 0.3.30–0.3.35 bleiben bei AVX2 und laufen überall.
+llama-cpp-python>=0.3.30,<0.3.36 # create_chat_completion-Streaming in 0.3.x verifiziert
 rapidocr-onnxruntime>=1.4 # OCR für gescannte PDFs (ONNX-Modelle im Paket, lokal; zieht onnxruntime + opencv-python)
 # Hinweis Linux-Entwicklung ohne Display: statt opencv-python -> opencv-python-headless installieren
 

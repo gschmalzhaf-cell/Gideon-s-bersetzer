@@ -166,3 +166,19 @@ def test_quality_check_language_pairs():
     good_en = "The quick brown fox jumps over the lazy dog and runs off with all the others."
     assert quality_check(src_de, good_en, source_lang="de", target_lang="en") is None
     assert quality_check(src_de, src_de, source_lang="de", target_lang="en") is not None
+
+
+def test_llama_loadable_subprocess_probe(monkeypatch):
+    from gideons_uebersetzer import translator_local
+
+    class R:
+        returncode = 0
+
+    monkeypatch.setattr(translator_local.subprocess, "run", lambda *a, **k: R())
+    assert translator_local.llama_loadable() is True
+
+    class RBad:
+        returncode = -1073741795  # 0xC000001D illegal instruction
+
+    monkeypatch.setattr(translator_local.subprocess, "run", lambda *a, **k: RBad())
+    assert translator_local.llama_loadable() is False

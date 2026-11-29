@@ -161,3 +161,10 @@ def test_macos_linux_workflow_matrix():
     assert "upload-artifact" in wf
     # Releases bleiben Windows-Installer vorbehalten
     assert "gh release" not in wf
+
+
+def test_requirements_pin_llama_cpp_avx2_safe():
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    line = next(l for l in req.splitlines() if l.startswith("llama-cpp-python"))
+    # ab 0.3.36 AVX-512-Wheels -> 0xC000001D auf CPUs ohne AVX-512; deshalb <0.3.36
+    assert "<0.3.36" in line and ">=0.3.30" in line

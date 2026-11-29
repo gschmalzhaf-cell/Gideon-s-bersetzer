@@ -55,6 +55,15 @@ Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 ### Behoben
 - `build_epub` bekam in `pipeline.run()` die Zielsprache nicht übergeben – trotz Zielsprachen-Wahl
   (v1.5.0) wäre das EPUB immer mit `lang="de"` erzeugt worden.
+- **llama-cpp-python auf `>=0.3.30,<0.3.36` gepinnt:** Ab 0.3.36 dispatchen die Wheels
+  AVX-512-Varianten, die auf CPUs ohne echtes AVX-512 hart crashen (0xC000001D / SIGILL –
+  z. B. GitHub-Azure-Runner mit hypervisor-seitig maskiertem AVX-512 seit Nov 2026, Dadurch
+  schlug der CI-Schritt „llama.cpp pruefen“ fehl). Zusätzlich prüft `translator_local` per
+  Subprozess-Probe (`llama_loadable()`), ob `import llama_cpp` sicher ist, und meldet statt
+  Prozess-Crash eine klare Fehlermeldung mit Installationshinweis.
+- `lbl_queue_summary` wurde in `MainWindow` nie erzeugt (nur verwendet) – AttributeError in den
+  GUI-Tests auf Windows/macOS; Label wird jetzt in der Warteschlangen-Gruppe angelegt.
+- `queue_store` speichert Pfade als Original-String (Windows-Pfadvergleich plattformsicher).
 
 ## v1.5.0 – 2026-11-28
 
