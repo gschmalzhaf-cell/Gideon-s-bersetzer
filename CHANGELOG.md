@@ -26,6 +26,12 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.6.1 – 2026-11-29
+
+### Behoben
+- **API-Modus (Mistral) crashte bei Content-Chunks**: Die Mistral-API liefert `delta.content` im Stream nicht immer als String, sondern als **Liste von Content-Chunks** (z. B. Text + Referenz/Zitate oder Thinking bei Reasoning-Modellen). Daraus entstand `TypeError: sequence item 0: expected str instance, list found` („Abschnitt 1 ist fehlgeschlagen …“). Content wird jetzt überall normalisiert (`content_to_str`): nur Text-Chunks landen in der Übersetzung, Thinking/Referenzen/Bilder werden übersprungen. Betrifft `ApiTranslator`, `LocalTranslator` (defensiv) und die Pipeline.
+- Zeichenzählung (`chars_sent`) behandelt Content-Chunk-Listen korrekt (zählt nur den Text).
+
 ## v1.6.0 – 2026-11-29
 
 ### Neu

@@ -23,6 +23,7 @@ from .translator_base import (
     CancelledError,
     Chunk,
     build_messages,
+    content_to_str,
     load_glossary,
     prompt_format_for,
     quality_check,
@@ -166,6 +167,8 @@ class TranslationPipeline:
                 translation, chars = result
             else:
                 translation, chars = result, 0
+            # defensiv: falls ein Translator content als Liste geliefert hat
+            translation = content_to_str(translation)
             translation = sanitize_translation(translation)
             problem = quality_check(text, translation, source_lang=self.source_lang, target_lang=self.target_lang)
             if problem is None:
@@ -264,7 +267,7 @@ class TranslationPipeline:
             else:
                 raw, chars = res, 0
             chars_total += chars
-            cleaned = sanitize_translation(raw)
+            cleaned = sanitize_translation(content_to_str(raw))
             if not cleaned:
                 continue
             parsed = intelligence.parse_translated_headings(cleaned, len(indexed))
@@ -306,7 +309,7 @@ class TranslationPipeline:
             except Exception:
                 continue
             raw = res[0] if isinstance(res, tuple) else res
-            text = sanitize_translation(raw).strip()
+            text = sanitize_translation(content_to_str(raw)).strip()
             if text:
                 summaries[ci] = text
         if summaries:

@@ -182,3 +182,24 @@ def test_llama_loadable_subprocess_probe(monkeypatch):
 
     monkeypatch.setattr(translator_local.subprocess, "run", lambda *a, **k: RBad())
     assert translator_local.llama_loadable() is False
+
+
+def test_content_to_str_normalizes_content_chunks():
+    from gideons_uebersetzer.translator_base import content_to_str
+
+    assert content_to_str(None) == ""
+    assert content_to_str("") == ""
+    assert content_to_str("Hallo") == "Hallo"
+    # Mistral liefert delta.content mitunter als Liste von Content-Chunks
+    chunks = [
+        {"type": "text", "text": "Hallo "},
+        {"type": "reference", "reference_ids": [0]},
+        {"type": "text", "text": "Welt"},
+        {"type": "thinking", "thinking": [{"type": "text", "text": "interner Gedanke"}]},
+    ]
+    assert content_to_str(chunks) == "Hallo Welt"
+    # reine String-Liste und gemischte Typen
+    assert content_to_str(["a", "b"]) == "ab"
+    assert content_to_str(["a", {"text": "b"}, 3]) == "ab3"
+    assert content_to_str([{"type": "image_url", "image_url": {"url": "..."}}]) == ""
+    assert content_to_str(42) == "42"

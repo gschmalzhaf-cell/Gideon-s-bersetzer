@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from .translator_base import CancelledError
+from .translator_base import CancelledError, content_to_str
 
 
 def llama_loadable() -> bool:
@@ -95,11 +95,8 @@ class LocalTranslator:
         """Übersetzt eine Nachrichtenkette und ruft on_token je Textstück ab (Live-Vorschau)."""
         source_chars = 0
         for m in messages:
-            content = m.get("content", "")
-            if isinstance(content, str):
-                source_chars += len(content)
-            elif isinstance(content, list):
-                source_chars += sum(len(item.get("text", "")) for item in content if isinstance(item, dict))
+            # content kann string oder Liste von Content-Chunks sein (TranslateGemma)
+            source_chars += len(content_to_str(m.get("content", "")))
         max_tokens = max(1024, min(4096, int(source_chars * 1.5) + 512))
         parts: list[str] = []
         stream = self.llm.create_chat_completion(
@@ -112,7 +109,8 @@ class LocalTranslator:
             if cancel_event is not None and cancel_event.is_set():
                 raise CancelledError("Übersetzung abgebrochen.")
             delta = chunk["choices"][0].get("delta", {})
-            text = delta.get("content") or ""
+            # defensiv: manche Chat-Handler liefern content als Liste von Chunks
+            text = content_to_str(delta.get("content"))
             if text:
                 parts.append(text)
                 if on_token is not None:

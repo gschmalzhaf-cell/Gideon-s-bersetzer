@@ -106,3 +106,40 @@ def test_malformed_lines_skipped(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(200, lines))
     text, _ = make_translator().translate([{"role": "user", "content": "x"}])
     assert text == "ok"
+
+
+def test_streaming_content_as_chunk_list(monkeypatch):
+    """Regression: Mistral liefert delta.content als Liste von Content-Chunks
+    (Text/Referenz/Thinking). Daraus darf kein TypeError (str.join) werden."""
+    chunk_list = [
+        {"type": "text", "text": "Hallo "},
+        {"type": "reference", "reference_ids": [0]},
+        {"type": "text", "text": "Welt"},
+    ]
+    thinking = [{"type": "thinking", "thinking": [{"type": "text", "text": "denke..."}]}]
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"role": "assistant"}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"content": chunk_list}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"content": thinking}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"content": "!"}}]}),
+        "data: [DONE]",
+    ]
+    monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(200, lines))
+    tokens = []
+    text, chars = make_translator().translate_stream(
+        [{"role": "user", "content": "abcde"}], on_token=tokens.append
+    )
+    assert text == "Hallo Welt!"
+    assert tokens == ["Hallo Welt", "!"]  # nur Text-Chunks, kein Thinking/Referenz
+    assert chars == 5
+
+
+def test_chars_sent_with_list_message_content(monkeypatch):
+    """ Auch beim Senden darf content eine Chunk-Liste sein (z. B. TranslateGemma-Format)."""
+    monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(200, sse("ok")))
+    messages = [
+        {"role": "user", "content": [{"type": "text", "source_lang_code": "en",
+                                      "target_lang_code": "de", "text": "abcde"}]}
+    ]
+    _text, chars = make_translator().translate(messages)
+    assert chars == 5

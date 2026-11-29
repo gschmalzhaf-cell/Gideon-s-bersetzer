@@ -225,6 +225,38 @@ def prompt_format_for(settings) -> str:
     return "translategemma" if "translategemma" in haystack else "default"
 
 
+def content_to_str(content) -> str:
+    """Normalisiert Chat-``content`` zu einem String.
+
+    OpenAI-kompatible APIs (z. B. Mistral) liefern ``content`` als **string ODER als
+    Liste von Content-Chunks** – z. B. ``[{"type": "text", "text": ...},
+    {"type": "reference", "reference_ids": [...]}]`` (Zitate) oder ``ThinkChunk``
+    bei Reasoning-Modellen. Ein naives ``"".join(parts)`` ueber solchen Deltas wirft
+    ``TypeError: sequence item 0: expected str instance, list found``.
+
+    Hier landen nur die Texte von Text-Chunks im Ergebnis; Thinking-, Referenz-,
+    Bild- und Datei-Chunks werden uebersprungen (sie sind keine Uebersetzung).
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, (list, tuple)):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+                # verschachtelte Chunks (z. B. ThinkChunk.thinking) bewusst ignorieren
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    return str(content)
+
+
 def build_messages(
     source_text: str,
     context_paragraphs: list[str],

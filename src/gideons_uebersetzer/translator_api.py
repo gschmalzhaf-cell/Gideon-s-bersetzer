@@ -11,7 +11,7 @@ from typing import Callable
 
 import requests
 
-from .translator_base import CancelledError
+from .translator_base import CancelledError, content_to_str
 
 CONNECT_TIMEOUT = 15
 READ_TIMEOUT = 180
@@ -44,7 +44,8 @@ class ApiTranslator:
 
         Die Zeichenzahl ermöglicht eine nachvollziehbare Kostenschätzung.
         """
-        chars_sent = sum(len(m.get("content", "")) for m in messages)
+        # content kann laut API-Schema string ODER Liste von Content-Chunks sein
+        chars_sent = sum(len(content_to_str(m.get("content", ""))) for m in messages)
         payload = {
             "model": self.model,
             "messages": messages,
@@ -107,7 +108,10 @@ class ApiTranslator:
                 if not choices:
                     continue
                 delta = choices[0].get("delta", {})
-                text = delta.get("content") or ""
+                # Mistral liefert delta.content als string ODER als Liste von
+                # Content-Chunks (Text/Referenz/Thinking) – nur Text uebernehmen,
+                # sonst wuerde "".join(parts) mit TypeError fehlschlagen.
+                text = content_to_str(delta.get("content"))
                 if text:
                     parts.append(text)
                     if on_token is not None:

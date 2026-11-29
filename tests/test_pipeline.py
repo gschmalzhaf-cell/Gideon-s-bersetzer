@@ -264,3 +264,18 @@ def test_pipeline_tts_audio_dir(monkeypatch, tmp_path, sample_pdf):
 
     adir = Path(result.audio_dir)
     assert adir.is_dir() and list(adir.glob("*.wav")) and (adir / "playlist.m3u").is_file()
+
+
+def test_pipeline_normalizes_list_translation_result(tmp_path, sample_pdf):
+    """Regression zu 'sequence item 0: expected str instance, list found':
+    Liefert ein Translator das Ergebnis als Content-Chunk-Liste, darf die
+    Pipeline nicht mit TypeError abstuerzen, sondern normalisiert zu Text."""
+
+    class ListTranslator:
+        def translate_stream(self, messages, temperature, on_token=None, cancel_event=None):
+            return [{"type": "text", "text": "Deutscher Text fuer den Abschnitt. " * 20}], 0
+
+    pipe, _book = _make_pipeline(tmp_path, sample_pdf, ListTranslator())
+    result = pipe.run()
+    assert result.chunks_failed == 0
+    assert result.chunks_done == result.chunks_total
