@@ -86,7 +86,8 @@ def add_paths(entries: list[QueueEntry], paths: list[str | Path]) -> list[QueueE
                 if _norm(e.path) == key and e.status == STATUS_FAILED:
                     e.status = STATUS_PENDING
             continue
-        entries.append(QueueEntry(path=str(Path(p).expanduser()), status=STATUS_PENDING))
+        # Original-String speichern (plattformsicher), Norm nur für den Vergleich
+        entries.append(QueueEntry(path=str(p), status=STATUS_PENDING))
         known.add(key)
     return entries
 
@@ -106,7 +107,7 @@ def mark_status(entries: list[QueueEntry], path: str | Path, status: str) -> lis
         if _norm(e.path) == key:
             e.status = status
             return entries
-    entries.append(QueueEntry(path=str(Path(path).expanduser()), status=status))
+    entries.append(QueueEntry(path=str(path), status=status))
     return entries
 
 
