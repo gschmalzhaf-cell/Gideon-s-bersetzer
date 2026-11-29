@@ -101,6 +101,9 @@ Lokal in einem Schritt über `packaging\build-windows.bat` oder manuell:
 
 Die Abnahme-Checkliste für einen frischen Windows-11-Rechner liegt in [`docs/TEST-WINDOWS.md`](docs/TEST-WINDOWS.md).
 
+### macOS & Linux
+CI baut zusätzlich Pakete für **macOS** (arm64) und **Linux** (x86_64): [`.github/workflows/build-macos-linux.yml`](.github/workflows/build-macos-linux.yml) – PyInstaller-Onedir-App-Ordner als Job-Artefakt (`Gideons-Uebersetzer-macos` / `Gideons-Uebersetzer-linux`, Spec: `packaging/gideons_uebersetzer_posix.spec`). Offizielle Releases mit Installer bleiben vorerst Windows; macOS-Signing/Notarization und Linux-AppImage sind als Ausbau geplant. Lokal: `pip install -r requirements.txt pyinstaller` und `pyinstaller packaging/gideons_uebersetzer_posix.spec --distpath packaging/dist`.
+
 ---
 
 ## Projektstruktur

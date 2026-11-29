@@ -1,0 +1,71 @@
+name: macOS- und Linux-Build
+
+# Baut die App zusätzlich zu Windows (build-windows.yml) auch für macOS und Linux,
+# damit das Projekt nicht Windows-only bleibt. Die Pakete landen als Job-Artefakte
+# (Download unter dem Job); offizielle Releases bleiben vorerst Windows-Installer.
+#
+# Runner (Stand 2026): macos-latest = macOS 15 arm64 (Apple Silicon),
+# ubuntu-latest = Ubuntu mit xvfb (GUI-Tests brauchen kein Display dank offscreen/xvfb).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            os_name: macos
+          - os: ubuntu-latest
+            os_name: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Repo auschecken
+        uses: actions/checkout@v6
+
+      - name: Python 3.12 einrichten
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Abhaengigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: llama.cpp pruefen (CPU-Wheel muss ladbar sein)
+        run: python -c "import llama_cpp; llama_cpp.llama_supports_gpu_offload(); print('llama_cpp nativ ladbar')"
+
+      - name: Tests laufen lassen (GUI-Tests unter xvfb auf Linux)
+        run: |
+          if [ "${{ matrix.os_name }}" = "linux" ]; then
+            xvfb-run -a python -m pytest -q
+          else
+            python -m pytest -q
+          fi
+
+      - name: PyInstaller – App-Ordner (packaging/dist/Gideons-Uebersetzer/)
+        run: pyinstaller packaging/gideons_uebersetzer_posix.spec --clean --noconfirm --distpath packaging/dist --workpath build/pyinstaller
+
+      - name: Smoke-Test – Binary startet (--version, Exitcode 0; braucht kein Display)
+        run: |
+          bin="packaging/dist/Gideons-Uebersetzer/Gideons-Uebersetzer"
+          "$bin" --version
+          echo "Smoke-Test ok: $($bin --version)"
+
+      - name: Artefakt bereitstellen
+        uses: actions/upload-artifact@v6
+        with:
+          name: Gideons-Uebersetzer-${{ matrix.os_name }}
+          path: packaging/dist/Gideons-Uebersetzer/
+          retention-days: 30

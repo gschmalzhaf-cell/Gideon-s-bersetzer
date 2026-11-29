@@ -135,3 +135,29 @@ def test_installer_design_assets_und_farben():
     assert banner.is_file() and banner.read_bytes()[:2] == b"BM"
     assert small.is_file() and small.read_bytes()[:2] == b"BM"
 
+
+
+def test_posix_spec_exists_and_lists_all_modules():
+    spec = (ROOT / "packaging" / "gideons_uebersetzer_posix.spec").read_text(encoding="utf-8")
+    src_dir = ROOT / "src" / "gideons_uebersetzer"
+    modules = {p.stem for p in src_dir.glob("*.py") if p.stem not in ("__init__", "__main__")}
+    missing = {m for m in modules if f"gideons_uebersetzer.{m}" not in spec}
+    assert not missing, f"posix spec fehlt Module: {missing}"
+    assert "vcruntime140" not in spec  # kein Windows-VC-Runtime im posix-Spec
+
+
+def test_windows_spec_lists_all_modules():
+    spec = (ROOT / "packaging" / "gideons_uebersetzer.spec").read_text(encoding="utf-8")
+    src_dir = ROOT / "src" / "gideons_uebersetzer"
+    modules = {p.stem for p in src_dir.glob("*.py") if p.stem not in ("__init__", "__main__")}
+    missing = {m for m in modules if f"gideons_uebersetzer.{m}" not in spec}
+    assert not missing, f"windows spec fehlt Module: {missing}"
+
+
+def test_macos_linux_workflow_matrix():
+    wf = (ROOT / ".github" / "workflows" / "build-macos-linux.yml").read_text(encoding="utf-8")
+    assert "macos-latest" in wf and "ubuntu-latest" in wf
+    assert "gideons_uebersetzer_posix.spec" in wf
+    assert "upload-artifact" in wf
+    # Releases bleiben Windows-Installer vorbehalten
+    assert "gh release" not in wf
