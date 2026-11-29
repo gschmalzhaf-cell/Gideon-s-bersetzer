@@ -56,7 +56,7 @@ jobs:
         run: python -c "import llama_cpp; llama_cpp.llama_supports_gpu_offload(); print('llama_cpp nativ ladbar')"
 
       - name: Tests laufen lassen
-        run: python -m pytest -q
+        run: python -m pytest -q --tb=short
 
       - name: PyInstaller – App-Ordner (packaging\dist\Gideons-Uebersetzer\)
         run: pyinstaller packaging/gideons_uebersetzer.spec --clean --noconfirm --distpath packaging/dist --workpath build/pyinstaller

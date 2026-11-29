@@ -49,9 +49,9 @@ jobs:
       - name: Tests laufen lassen (GUI-Tests unter xvfb auf Linux)
         run: |
           if [ "${{ matrix.os_name }}" = "linux" ]; then
-            xvfb-run -a python -m pytest -q
+            xvfb-run -a python -m pytest -q --tb=short
           else
-            python -m pytest -q
+            python -m pytest -q --tb=short
           fi
 
       - name: PyInstaller – App-Ordner (packaging/dist/Gideons-Uebersetzer/)

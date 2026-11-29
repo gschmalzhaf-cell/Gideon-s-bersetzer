@@ -40,12 +40,15 @@ def _qt_session_cleanup():
         app.processEvents()
         app.quit()
         app.processEvents()
-        try:
-            import shiboken6
+        # shiboken6.delete(app) kann unter offscreen (CI) sporadisch 0xC0000005 werfen –
+        # dort reicht closeAllWindows/quit; mit echtem Display wird gelöscht.
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            try:
+                import shiboken6
 
-            shiboken6.delete(app)
-        except Exception:
-            pass
+                shiboken6.delete(app)
+            except Exception:
+                pass
         gc.collect()
 
 
@@ -120,12 +123,18 @@ def test_settings_dialog_has_model_presets(qapp):
 
 
 def test_main_window_has_queue_list(qapp, tmp_path, monkeypatch):
+    from gideons_uebersetzer import queue_store
+
     monkeypatch.setattr("gideons_uebersetzer.settings.default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(queue_store, "app_data_dir", lambda: tmp_path)
     win = MainWindow(Settings(output_dir=str(tmp_path)))
     assert win.list_files.count() == 0
+    assert "Noch keine Dokumente" in win.lbl_queue_summary.text()  # Label existiert (Regression)
     win.list_files.addItem(str(tmp_path / "a.pdf"))
     win.list_files.addItem(str(tmp_path / "b.epub"))
     assert win.list_files.count() == 2
+    win._refresh_queue_summary()
+    assert "2 Dokument(e)" in win.lbl_queue_summary.text()
     win._remove_selected.__self__  # Methode existiert
     win.close()
     win.deleteLater()

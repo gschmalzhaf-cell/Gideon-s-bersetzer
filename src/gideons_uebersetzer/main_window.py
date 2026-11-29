@@ -789,6 +789,9 @@ class MainWindow(QMainWindow):
         queue_row.addWidget(self.list_files, 1)
         queue_row.addLayout(queue_btns)
         queue_layout.addLayout(queue_row)
+        self.lbl_queue_summary = QLabel("Noch keine Dokumente in der Warteschlange.")
+        self.lbl_queue_summary.setObjectName("hintLabel")
+        queue_layout.addWidget(self.lbl_queue_summary)
         layout.addWidget(self.grp_queue)
 
         # --- Schritt 2: Ausgabe & Optionen ---
