@@ -26,6 +26,36 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.6.0 – 2026-11-29
+
+### Neu
+- **Warteschlange wird persistiert (schließt #6):** Die Dokumentliste liegt in `queue.json`
+  (App-Datenverzeichnis) und überdauert Neustarts; Status je Dokument (offen/fertig/fehlgeschlagen)
+  wird mitgeschrieben und in der GUI angezeigt. Optional „beim Start automatisch abarbeiten“
+  (Einstellung, Default aus). CLI: `uebersetzen` ohne Argumente arbeitet die gespeicherte Queue ab.
+- **EPUB-Strukturprüfung (schließt #7):** eigene Prüfung ohne Java (container.xml, OPF,
+  Manifest/Spine, nav/NCX, dc:language, XML-Wohlgeformtheit) + optional epubcheck bei vorhandener
+  Java. Nach jedem Export in CLI/GUI ausgegeben und im Diagnose-Report als „Letztes EPUB“.
+- **Post-Editing & KI-Recherche (schließt #8):** Dialog „Nachbearbeiten …“ – übersetzte Abschnitte
+  aus dem Zwischenspeicher editieren und das EPUB ohne Neu-Übersetzung neu bauen. „Recherche starten“
+  erfragt zu einem markierten Begriff, wie er in der Zielsprache gehandhabt wird (Eigenname /
+  Lehnwort / Slang / Fachbegriff …); die Empfehlung lässt sich ins Glossar übernehmen.
+  CLI: `recherche <begriff>` und `rebuild <dokument>`.
+- **Lern-Features (schließt #9):** Anki-Vokabelexport als CSV (utf-8-sig; term, translation, Kontext,
+  Kapitel) per `--export-vocab` bzw. GUI-Button „Vokabeln exportieren …“; Kapitel-Zusammenfassungen
+  als Extra-Kapitel im EPUB (`--summaries` / Einstellung).
+- **Hörbuch-Ausgabe (schließt #10):** optionale lokale TTS (Piper; `pip install piper-tts`,
+  nicht im Installer gebündelt): WAV pro Kapitel + M3U-Playlist neben dem EPUB; Stimme wird
+  einmalig von Hugging Face geladen, je Zielsprache vorbelegt, Tempo einstellbar
+  (`--tts`, `--tts-voice`, Einstellung „Hörbuch“).
+- **macOS- & Linux-Builds (schließt #11):** CI-Workflow `build-macos-linux.yml`
+  (Matrix macos-latest arm64 + ubuntu-latest) baut PyInstaller-App-Ordner als Artefakte
+  (Spec `gideons_uebersetzer_posix.spec`); offizielle Releases bleiben Windows-Installer vorbehalten.
+
+### Behoben
+- `build_epub` bekam in `pipeline.run()` die Zielsprache nicht übergeben – trotz Zielsprachen-Wahl
+  (v1.5.0) wäre das EPUB immer mit `lang="de"` erzeugt worden.
+
 ## v1.5.0 – 2026-11-28
 
 ### Neu
