@@ -73,3 +73,28 @@ def test_german_quotes_pairing():
 
 def test_output_filename_sanitized():
     assert epub_builder.output_filename('Mein Buch: Teil 1?') == "Mein Buch_ Teil 1_ (deutsch).epub"
+
+
+def test_epub_target_lang_english(tmp_path, sample_pdf):
+    book = pdf_reader.extract_book(sample_pdf)
+    chunks = split_into_chunks(book.chapters, 60)
+    translations = {c.index: f'Translated text for section {c.index}. "Quote" stays straight.' for c in chunks}
+    out = tmp_path / "out" / epub_builder.output_filename(book.title, target_lang="en")
+    assert out.name == "Sample Book (englisch).epub"
+    result = epub_builder.build_epub(book, chunks, translations, out, target_lang="en", source_lang="de")
+    with zipfile.ZipFile(result.path) as zf:
+        opf = [n for n in zf.namelist() if n.endswith(".opf")][0]
+        opf_xml = zf.read(opf).decode("utf-8")
+        assert "<dc:language>en</dc:language>" in opf_xml or 'lang="en"' in opf_xml
+        chap = [n for n in zf.namelist() if n.startswith("EPUB/chap_")][0]
+        content = zf.read(chap).decode("utf-8")
+        assert 'lang="en"' in content
+        # keine deutschen Anführungszeichen bei Zielsprache en
+        assert '"Quote"' in content and "»" not in content
+        title = [n for n in zf.namelist() if "titlepage" in n][0]
+        assert "Englische Übersetzung, automatisch erstellt" in zf.read(title).decode("utf-8")
+
+
+def test_failed_note_mentions_source_language():
+    assert "Englisch" in epub_builder.failed_note("en")
+    assert "Deutsch" in epub_builder.failed_note("de")

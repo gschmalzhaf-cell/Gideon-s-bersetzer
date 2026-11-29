@@ -51,6 +51,7 @@ from .settings import (
     MODEL_PRESETS,
     SOURCE_LANGUAGES,
     STYLE_PROFILES,
+    TARGET_LANGUAGES,
     Settings,
     model_preset_index,
     save_settings,
@@ -301,6 +302,13 @@ class SettingsDialog(QDialog):
         s_idx = next((i for i, (sid, _l) in enumerate(SOURCE_LANGUAGES) if sid == settings.source_lang), 0)
         self.cmb_source_lang.setCurrentIndex(s_idx)
         form_look.addRow("Ausgangssprache:", self.cmb_source_lang)
+
+        self.cmb_target_lang = QComboBox()
+        for tid, label in TARGET_LANGUAGES:
+            self.cmb_target_lang.addItem(label, tid)
+        t_idx = next((i for i, (tid, _l) in enumerate(TARGET_LANGUAGES) if tid == settings.target_lang), 0)
+        self.cmb_target_lang.setCurrentIndex(t_idx)
+        form_look.addRow("Zielsprache:", self.cmb_target_lang)
 
         out_row = QHBoxLayout()
         self.txt_output = QLineEdit(str(settings.resolved_output_dir()))
@@ -601,6 +609,7 @@ class SettingsDialog(QDialog):
         s = self.settings
         s.theme = self.cmb_theme.currentData()
         s.source_lang = self.cmb_source_lang.currentData()
+        s.target_lang = self.cmb_target_lang.currentData()
         s.style_profile = self.cmb_style.currentData()
         s.auto_glossary = self.chk_auto_glossary.isChecked()
         s.bilingual = self.chk_bilingual.isChecked()

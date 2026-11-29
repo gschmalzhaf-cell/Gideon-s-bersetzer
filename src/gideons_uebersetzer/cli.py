@@ -160,6 +160,8 @@ def _cmd_uebersetzen(args) -> int:
         settings.temperature = args.temperature
     if args.source_lang:
         settings.source_lang = args.source_lang
+    if args.target_lang:
+        settings.target_lang = args.target_lang
     if args.style:
         settings.style_profile = args.style
     if args.bilingual:
@@ -316,7 +318,7 @@ def _cmd_report(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gideons-uebersetzer",
-        description="Übersetzt englische PDFs ins Deutsche und erzeugt eine EPUB-Datei für den Tolino.",
+        description="Übersetzt Dokumente (PDF/EPUB/DOCX) in die Zielsprache (Standard: Deutsch) und erzeugt eine EPUB-Datei für den Tolino.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -341,8 +343,10 @@ def main(argv: list[str] | None = None) -> int:
     p_tr.add_argument("--ocr-backend", choices=["local", "mistral"], default=None,
                       help="OCR-Backend für Scans (Standard: aus Einstellungen). 'mistral' nur im Online-Betrieb – "
                            "Seitenbilder werden dann an Mistral gesendet")
-    p_tr.add_argument("--source-lang", choices=["auto", "en", "fr", "es", "it"], default=None,
+    p_tr.add_argument("--source-lang", choices=["auto", "en", "fr", "es", "it", "de"], default=None,
                       help="Ausgangssprache (Standard: aus Einstellungen, meist 'auto')")
+    p_tr.add_argument("--target-lang", choices=["de", "en", "fr", "es", "it"], default=None,
+                      help="Zielsprache (Standard: aus Einstellungen, meist 'de'); EPUB-Metadaten und Dateisuffix richten sich danach")
     p_tr.add_argument("--style", choices=["literary", "nonfiction", "technical"], default=None,
                       help="Stil-Profil: literary (Roman), nonfiction (Sachbuch), technical (Fachbuch)")
     p_tr.add_argument("--bilingual", action="store_true",

@@ -125,3 +125,44 @@ def test_prompt_format_for_detects_translategemma():
     # API-Betrieb: strukturiertes TranslateGemma-Content ist dort unzulaessig (Mistral: HTTP 422)
     s_api = settings_mod.Settings(tool="api", hf_filename="translategemma-12b-it.Q4_K_M.gguf")
     assert prompt_format_for(s_api) == "default"
+
+
+def test_build_system_prompt_target_lang():
+    from gideons_uebersetzer.translator_base import build_system_prompt
+
+    de = build_system_prompt("literary", "en", "de")
+    en = build_system_prompt("literary", "de", "en")
+    assert "englischen" in de and "ins Deutsche" in de
+    assert "deutschen" in en and "ins Englische" in en
+
+
+def test_build_messages_default_target_in_system_prompt():
+    from gideons_uebersetzer.translator_base import build_messages
+
+    msgs = build_messages("Hello world.", [], [], source_lang="en", target_lang="fr")
+    assert msgs[0]["role"] == "system"
+    assert "ins Französische" in msgs[0]["content"]
+
+
+def test_build_messages_translategemma_target_lang():
+    from gideons_uebersetzer.translator_base import build_messages
+
+    msgs = build_messages("Hallo Welt.", [], [], fmt="translategemma", source_lang="de", target_lang="en")
+    item = msgs[0]["content"][0]
+    assert item["source_lang_code"] == "de"
+    assert item["target_lang_code"] == "en"
+
+
+def test_quality_check_language_pairs():
+    from gideons_uebersetzer.translator_base import quality_check
+
+    src_en = "The quick brown fox jumps over the lazy dog and runs away with all the others nearby."
+    good_de = "Der schnelle braune Fuchs springt über den faulen Hund und rennt mit allen anderen davon."
+    assert quality_check(src_en, good_de, source_lang="en", target_lang="de") is None
+    # nicht übersetzt (Ausgangssprache im Output) -> Alarm
+    assert quality_check(src_en, src_en, source_lang="en", target_lang="de") is not None
+    # umgekehrtes Paar de -> en
+    src_de = "Der schnelle braune Fuchs springt über den faulen Hund und rennt mit allen anderen davon."
+    good_en = "The quick brown fox jumps over the lazy dog and runs off with all the others."
+    assert quality_check(src_de, good_en, source_lang="de", target_lang="en") is None
+    assert quality_check(src_de, src_de, source_lang="de", target_lang="en") is not None

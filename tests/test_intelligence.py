@@ -302,3 +302,24 @@ def test_pipeline_splits_large_failing_chunk_in_half(tmp_path):
     assert res.chunks_done == 1
 
 
+
+
+def test_resolve_source_language_never_equals_target():
+    en_text = "The quick brown fox jumps over the lazy dog while all the others are watching him carefully."
+    de_text = "Der schnelle braune Fuchs springt über den faulen Hund, während alle anderen ihm aufmerksam zuschauen."
+    # erkannte Sprache == Zielsprache -> Fallback auf die andere Default-Sprache
+    assert intelligence.resolve_source_language("auto", en_text, target_lang="en") == "de"
+    assert intelligence.resolve_source_language("auto", de_text, target_lang="en") == "de"
+    # explizite Quelle, verschieden von Ziel
+    assert intelligence.resolve_source_language("de", en_text, target_lang="en") == "de"
+    assert intelligence.resolve_source_language("en", de_text, target_lang="de") == "en"
+    # Quelle == Ziel (unsinnig) -> wird auf auto zurückgefallen (settings) bzw. Fallback
+    assert intelligence.resolve_source_language("de", de_text, target_lang="de") == "en"
+
+
+def test_is_likely_language():
+    de_text = "Der schnelle braune Fuchs springt über den faulen Hund, während alle anderen zuschauen."
+    en_text = "The quick brown fox jumps over the lazy dog while all the others are watching carefully."
+    assert intelligence.is_likely_language(de_text, "de") is True
+    assert intelligence.is_likely_language(en_text, "de") is False
+    assert intelligence.is_likely_language(en_text, "en") is True

@@ -17,6 +17,7 @@ from pathlib import Path
 from . import epub_builder, intelligence
 from .cache import STATUS_DONE, STATUS_FAILED, TranslationCache
 from .pdf_reader import PdfBook
+from .settings import TARGET_LANG_IDS
 from .translator_base import (
     MAX_RETRIES,
     CancelledError,
@@ -106,18 +107,23 @@ class TranslationPipeline:
             self.auto_glossary_count = 0
             self.glossary = list(user_glossary)
 
-        # Ausgangssprache bestimmen (auto -> en/fr/es/it)
+        # Ausgangs- und Zielsprache bestimmen (auto -> en/fr/es/it/de, nie gleich der Zielsprache)
         sample_text = " ".join(c.text for c in self.chunks[:2])[:1800]
         self._sample_text = sample_text
+        self.target_lang = getattr(settings, "target_lang", "de")
+        if self.target_lang not in TARGET_LANG_IDS:
+            self.target_lang = "de"
         self.source_lang = intelligence.resolve_source_language(
-            getattr(settings, "source_lang", "auto"), sample_text
+            getattr(settings, "source_lang", "auto"), sample_text, target_lang=self.target_lang
         )
         self.style_profile = getattr(settings, "style_profile", "literary")
         self.bilingual = bool(getattr(settings, "bilingual", False))
 
         if output_path is None:
             out_dir = settings.resolved_output_dir()
-            output_path = out_dir / epub_builder.output_filename(book.title, bilingual=self.bilingual)
+            output_path = out_dir / epub_builder.output_filename(
+                book.title, bilingual=self.bilingual, target_lang=self.target_lang
+            )
         self.output_path = Path(output_path)
         self.cover_png = cover_png
 
@@ -143,6 +149,7 @@ class TranslationPipeline:
                 fmt=fmt,
                 style_profile=self.style_profile,
                 source_lang=self.source_lang,
+                target_lang=self.target_lang,
             )
             # Wiederholungen deterministisch (Temperatur 0), damit ein einmaliger
             # Aussetzer nicht dreimal reproduziert wird.
@@ -158,17 +165,18 @@ class TranslationPipeline:
             else:
                 translation, chars = result, 0
             translation = sanitize_translation(translation)
-            problem = quality_check(text, translation, source_lang=self.source_lang)
+            problem = quality_check(text, translation, source_lang=self.source_lang, target_lang=self.target_lang)
             if problem is None:
                 return translation, chars
             last_problem = problem
             self.listener.on_log(
                 f"Abschnitt {chunk_index + 1}: Qualitätsprüfung fehlgeschlagen ({problem}) – Versuch {attempt + 1} von {1 + MAX_RETRIES}."
             )
+            tgt_name = intelligence.LANGUAGE_NAMES_DE.get(self.target_lang, self.target_lang)
             hint = (
-                "Antworte ausschließlich mit der reinen deutschen Übersetzung des zu übersetzenden "
+                f"Antworte ausschließlich mit der reinen Übersetzung ({tgt_name}) des zu übersetzenden "
                 "Textes – ohne Einleitung, ohne „Translation:“-Zeile, ohne Code-Fences und ohne "
-                "Anführungszeichen um den gesamten Text. Übersetze JEDEN Satz vollständig ins Deutsche."
+                f"Anführungszeichen um den gesamten Text. Übersetze JEDEN Satz vollständig in {tgt_name}."
             )
         raise ChunkFailedError(last_problem or "Unbekannter Fehler")
 
@@ -219,8 +227,9 @@ class TranslationPipeline:
             return {}, 0
         block = intelligence.build_headings_block([t for _, t in indexed])
         fmt = prompt_format_for(self.settings)
+        tgt_name = intelligence.LANGUAGE_NAMES_DE.get(self.target_lang, self.target_lang)
         hint = (
-            "Übersetze jede nummerierte Kapitelüberschrift ins Deutsche und behalte exakt das "
+            f"Übersetze jede nummerierte Kapitelüberschrift in {tgt_name} und behalte exakt das "
             "Nummerierungsformat '[1] ...', '[2] ...' zeilenweise bei."
         )
         chars_total = 0
@@ -235,6 +244,7 @@ class TranslationPipeline:
                 fmt=fmt,
                 style_profile=self.style_profile,
                 source_lang=self.source_lang,
+                target_lang=self.target_lang,
             )
             try:
                 res = self.translator.translate_stream(
@@ -258,13 +268,13 @@ class TranslationPipeline:
             parsed = intelligence.parse_translated_headings(cleaned, len(indexed))
             if parsed:
                 mapped = {indexed[k][0]: v for k, v in parsed.items()}
-                self.listener.on_log(f"{len(mapped)} Kapitelüberschrift(en) automatisch ins Deutsche übersetzt.")
+                self.listener.on_log(f"{len(mapped)} Kapitelüberschrift(en) automatisch übersetzt ({tgt_name}).")
                 return mapped, chars_total
             # Fallback: wenn Modell ohne Nummerierung geantwortet hat, aber Zeilenanzahl passt
             lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
             if len(lines) == len(indexed):
                 mapped = {indexed[k][0]: lines[k] for k in range(len(indexed))}
-                self.listener.on_log(f"{len(mapped)} Kapitelüberschrift(en) automatisch ins Deutsche übersetzt.")
+                self.listener.on_log(f"{len(mapped)} Kapitelüberschrift(en) automatisch übersetzt ({tgt_name}).")
                 return mapped, chars_total
             break
         return {}, chars_total

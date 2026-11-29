@@ -12,7 +12,7 @@
 
 #define MyAppName "Gideon's Übersetzer"
 #ifndef MyAppVersion
-#define MyAppVersion "1.4.2"
+#define MyAppVersion "1.5.0"
 #endif
 #define MyAppPublisher "Gideon's Übersetzer"
 #define MyAppExeName "Gideons-Uebersetzer.exe"

@@ -17,27 +17,37 @@ SYSTEM_PROMPT = (
     "Text, keine Erklärungen. Behalte die Absatzstruktur des Originals bei."
 )
 
-_SOURCE_LANG_ADJECTIVE = {
+_LANG_ADJECTIVE = {
     "en": "englischen",
     "fr": "französischen",
     "es": "spanischen",
     "it": "italienischen",
+    "de": "deutschen",
+}
+
+# Zielsprachen-Adjektiv für "ins Deutsche" -> "ins Englische" etc.
+_TARGET_LANG_ADJECTIVE = {
+    "de": "Deutsche",
+    "en": "Englische",
+    "fr": "Französische",
+    "es": "Spanische",
+    "it": "Italienische",
 }
 
 _STYLE_INSTRUCTIONS = {
     "literary": (
         "Du bist ein professioneller Literaturübersetzer. Übersetze den folgenden "
-        "{lang_adj} Text flüssig, stilvoll und natürlich klingend ins Deutsche "
+        "{lang_adj} Text flüssig, stilvoll und natürlich klingend ins {target_adj} "
         "(authentische Dialoge, literarischer Erzählton)."
     ),
     "nonfiction": (
         "Du bist ein professioneller Sachbuch-Übersetzer. Übersetze den folgenden "
-        "{lang_adj} Text klar, präzise und gut verständlich ins Deutsche "
+        "{lang_adj} Text klar, präzise und gut verständlich ins {target_adj} "
         "(sachlicher, strukturierter Stil)."
     ),
     "technical": (
         "Du bist ein professioneller Fachübersetzer für Technik und Wissenschaft. "
-        "Übersetze den folgenden {lang_adj} Text exakt und terminologisch konsistent ins Deutsche; "
+        "Übersetze den folgenden {lang_adj} Text exakt und terminologisch konsistent ins {target_adj}; "
         "etablierte Fachbegriffe, Code-Bezeichner und Produktnamen bleiben unverändert."
     ),
 }
@@ -78,11 +88,17 @@ GERMAN_STOPWORDS = {
 MAX_ENGLISH_STOPWORD_RATIO = 0.08
 MIN_FOREIGN_STOPWORDS = 3
 
+# Stoppwörter aller unterstützten Sprachen inkl. Deutsch (für die Zielprüfung).
+ALL_STOPWORDS = {**SOURCE_STOPWORDS, "de": GERMAN_STOPWORDS}
 
-def build_system_prompt(style_profile: str = "literary", source_lang: str = "en") -> str:
-    """Erzeugt den System-Prompt passend zu Stil-Profil und Ausgangssprache."""
-    lang_adj = _SOURCE_LANG_ADJECTIVE.get(source_lang, "englischen")
-    intro = _STYLE_INSTRUCTIONS.get(style_profile, _STYLE_INSTRUCTIONS["literary"]).format(lang_adj=lang_adj)
+
+def build_system_prompt(style_profile: str = "literary", source_lang: str = "en", target_lang: str = "de") -> str:
+    """Erzeugt den System-Prompt passend zu Stil-Profil, Ausgangs- und Zielsprache."""
+    lang_adj = _LANG_ADJECTIVE.get(source_lang, "englischen")
+    target_adj = _TARGET_LANG_ADJECTIVE.get(target_lang, "Deutsche")
+    intro = _STYLE_INSTRUCTIONS.get(style_profile, _STYLE_INSTRUCTIONS["literary"]).format(
+        lang_adj=lang_adj, target_adj=target_adj
+    )
     return (
         f"{intro} Antworte ausschließlich mit der Übersetzung: "
         "keine Einleitung, kein Kommentar, keine Anführungszeichen um den gesamten "
@@ -217,6 +233,7 @@ def build_messages(
     fmt: str = "default",
     style_profile: str = "literary",
     source_lang: str = "en",
+    target_lang: str = "de",
 ) -> list[dict]:
     """Baut die Chat-Nachrichten für einen Übersetzungsaufruf.
 
@@ -226,7 +243,8 @@ def build_messages(
     strukturiertes user-content [{type, source_lang_code, target_lang_code, text}]
     (siehe Chat-Template des Modells); Glossar/Kontext/Hinweis landen im Textfeld.
     """
-    src_code = source_lang if source_lang in ("en", "fr", "es", "it") else "en"
+    src_code = source_lang if source_lang in ("en", "fr", "es", "it", "de") else "en"
+    tgt_code = target_lang if target_lang in ("en", "fr", "es", "it", "de") else "de"
     parts: list[str] = []
     if glossary:
         lines = "\n".join(f"- {term} = {translation}" for term, translation in glossary)
@@ -256,14 +274,14 @@ def build_messages(
                     {
                         "type": "text",
                         "source_lang_code": src_code,
-                        "target_lang_code": "de",
+                        "target_lang_code": tgt_code,
                         "text": body,
                     }
                 ],
             }
         ]
     return [
-        {"role": "system", "content": build_system_prompt(style_profile, src_code)},
+        {"role": "system", "content": build_system_prompt(style_profile, src_code, tgt_code)},
         {"role": "user", "content": "\n\n".join(parts)},
     ]
 
@@ -310,8 +328,8 @@ def sanitize_translation(text: str) -> str:
     return out.strip()
 
 
-def quality_check(source: str, translated: str, source_lang: str = "en") -> str | None:
-    """Prüft die Qualität eines übersetzten Abschnitts.
+def quality_check(source: str, translated: str, source_lang: str = "en", target_lang: str = "de") -> str | None:
+    """Prüft die Qualität eines übersetzten Abschnitts (sprachpaar-abhängig).
 
     Returns None bei bestandener Prüfung, sonst eine deutsche Beschreibung
     des Problems (löst einen erneuten Versuch aus).
@@ -331,13 +349,14 @@ def quality_check(source: str, translated: str, source_lang: str = "en") -> str 
     words = [w.strip(".,;:!?\"'()[]«»„“") for w in lowered.split()]
     words = [w for w in words if w]
     if words:
-        stopwords = SOURCE_STOPWORDS.get(source_lang, ENGLISH_STOPWORDS)
-        foreign = sum(1 for w in words if w in stopwords)
-        german = sum(1 for w in words if w in GERMAN_STOPWORDS)
+        src_stopwords = ALL_STOPWORDS.get(source_lang, ENGLISH_STOPWORDS)
+        tgt_stopwords = ALL_STOPWORDS.get(target_lang, GERMAN_STOPWORDS)
+        foreign = sum(1 for w in words if w in src_stopwords)
+        target = sum(1 for w in words if w in tgt_stopwords)
         if (
             foreign >= MIN_FOREIGN_STOPWORDS
             and foreign / len(words) > MAX_ENGLISH_STOPWORD_RATIO
-            and foreign > german
+            and foreign > target
         ):
             return "Der Text wirkt nicht übersetzt (auffällig viele Wörter der Ausgangssprache)."
     return None

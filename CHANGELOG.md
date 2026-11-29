@@ -26,6 +26,19 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.5.0 – 2026-11-28
+
+### Neu
+- **Zielsprache wählbar (schließt #5):** Neben der Ausgangssprache (auto/en/fr/es/it/de) ist
+  jetzt auch die **Zielsprache** einstellbar – de/en/fr/es/it (Standard Deutsch) – im
+  GUI-Dropdown der Einstellungen und per CLI `--target-lang en`. Prompts und Stil-Profile
+  werden sprachpaar-abhängig gebaut („ins Englische …“), TranslateGemma erhält passende
+  `source_lang_code`/`target_lang_code`, die Qualitätsprüfung prüft gegen das jeweilige
+  Sprachpaar und Kapitelüberschriften werden in die Zielsprache übersetzt. Die EPUB-Ausgabe
+  richtet sich nach der Zielsprache: `dc:language` + `lang`-Attribute + Dateisuffix
+  (z. B. `Titel (englisch).epub`); deutsche Anführungszeichen (»…«) nur noch bei Ziel Deutsch.
+  Gleiche Ausgangs- und Zielsprache wird automatisch auf „auto“ zurückgesetzt.
+
 ## v1.4.2 – 2026-11-28
 
 ### Geändert

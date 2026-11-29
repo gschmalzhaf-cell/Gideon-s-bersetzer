@@ -1,10 +1,10 @@
 """EPUB-3-Ausgabe für den Tolino-Reader (ohne DRM).
 
-- Metadaten: dc:title (deutscher Titel), dc:creator, dc:language = "de"
+- Metadaten: dc:title (übersetzter Titel), dc:creator, dc:language = Zielsprache (Standard "de")
 - navigation document (nav) UND NCX für ältere Reader
-- ein Kapitel pro HTML-Datei, echte <p>-Absätze, UTF-8
-- typografische Anführungszeichen im Deutschen (»…«)
-- Titelseite mit Hinweis „Deutsche Übersetzung, automatisch erstellt“
+- ein Kapitel pro HTML-Datei, echte <p>-Absätze, UTF-8, lang-Attribut je Zielsprache
+- typografische Anführungszeichen nur bei Ziel Deutsch (»…«)
+- Titelseite mit Hinweis „<Zielsprache> Übersetzung, automatisch erstellt“
 - optional Deckbild aus der ersten PDF-Seite
 """
 
@@ -17,10 +17,16 @@ from pathlib import Path
 
 from ebooklib import epub
 
+from .intelligence import LANGUAGE_NAMES_DE
 from .pdf_reader import PdfBook
+from .settings import TARGET_LANG_ADJECTIVE, TARGET_LANG_FILENAME, TARGET_LANG_IDS
 from .translator_base import Chunk
 
-FAILED_NOTE = "Hinweis: Dieser Abschnitt konnte nicht übersetzt werden und ist im Original Englisch geblieben."
+
+def failed_note(source_lang: str = "en") -> str:
+    """Hinweistext für nicht übersetzbare Abschnitte (Originalsprache nennen)."""
+    lang_name = LANGUAGE_NAMES_DE.get(source_lang, source_lang)
+    return f"Hinweis: Dieser Abschnitt konnte nicht übersetzt werden und ist im Original ({lang_name}) geblieben."
 
 CSS = (
     "body { font-family: Georgia, 'Times New Roman', serif; line-height: 1.5; margin: 1em; }\n"
@@ -55,33 +61,41 @@ def sanitize_filename(name: str) -> str:
     return cleaned or "buch"
 
 
-def output_filename(original_title: str, bilingual: bool = False) -> str:
-    suffix = "(zweisprachig)" if bilingual else "(deutsch)"
+def output_filename(original_title: str, bilingual: bool = False, target_lang: str = "de") -> str:
+    if bilingual:
+        suffix = "(zweisprachig)"
+    else:
+        suffix = f"({TARGET_LANG_FILENAME.get(target_lang, 'deutsch')})"
     return f"{sanitize_filename(original_title)} {suffix}.epub"
 
 
-def _paragraphs_to_html(text: str) -> str:
+def _paragraphs_to_html(text: str, target_lang: str = "de") -> str:
+    quotes = target_lang == "de"  # typografische Anführungszeichen nur im Deutschen
     parts: list[str] = []
     for para in re.split(r"\n\s*\n", text.strip()):
         para = para.strip()
         if not para:
             continue
-        para = to_german_quotes(para)
+        if quotes:
+            para = to_german_quotes(para)
         para = html.escape(para, quote=False)
         para = para.replace("\n", "<br/>")
         parts.append(f"<p>{para}</p>")
     return "\n".join(parts)
 
 
-def _bilingual_to_html(source_text: str, translated_text: str) -> str:
+def _bilingual_to_html(source_text: str, translated_text: str, target_lang: str = "de") -> str:
     """Stellt Original- und Übersetzungsabsätze paarweise untereinander dar."""
+    quotes = target_lang == "de"
     src_paras = [p.strip() for p in re.split(r"\n\s*\n", source_text.strip()) if p.strip()]
     tgt_paras = [p.strip() for p in re.split(r"\n\s*\n", translated_text.strip()) if p.strip()]
     if len(src_paras) == len(tgt_paras) and src_paras:
         blocks: list[str] = []
         for s_p, t_p in zip(src_paras, tgt_paras):
             s_html = html.escape(s_p, quote=False).replace("\n", "<br/>")
-            t_html = html.escape(to_german_quotes(t_p), quote=False).replace("\n", "<br/>")
+            if quotes:
+                t_p = to_german_quotes(t_p)
+            t_html = html.escape(t_p, quote=False).replace("\n", "<br/>")
             blocks.append(
                 '<div class="bilingual-pair">\n'
                 f'  <p class="source-para">{s_html}</p>\n'
@@ -89,22 +103,24 @@ def _bilingual_to_html(source_text: str, translated_text: str) -> str:
                 "</div>"
             )
         return "\n".join(blocks)
-    # Fallback bei abweichender Absatzzahl: Originalblock gefolgt von deutschem Block
+    # Fallback bei abweichender Absatzzahl: Originalblock gefolgt von Zielsprach-Block
     s_html = "\n".join(
         f'<p class="source-para">{html.escape(p, quote=False).replace(chr(10), "<br/>")}</p>' for p in src_paras
     )
-    t_html = "\n".join(
-        f'<p class="target-para">{html.escape(to_german_quotes(p), quote=False).replace(chr(10), "<br/>")}</p>'
-        for p in tgt_paras
-    )
+    tgt_html_parts = []
+    for p in tgt_paras:
+        if quotes:
+            p = to_german_quotes(p)
+        tgt_html_parts.append(f'<p class="target-para">{html.escape(p, quote=False).replace(chr(10), "<br/>")}</p>')
+    t_html = "\n".join(tgt_html_parts)
     return f'<div class="bilingual-pair">\n{s_html}\n{t_html}\n</div>'
 
 
-def _xhtml(title: str, body_html: str) -> str:
+def _xhtml(title: str, body_html: str, lang: str = "de") -> str:
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<!DOCTYPE html>\n'
-        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="de">\n'
+        f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{lang}">\n'
         "<head>\n"
         '  <meta charset="utf-8"/>\n'
         f"  <title>{html.escape(title)}</title>\n"
@@ -129,11 +145,21 @@ def build_epub(
     cover_png: bytes | None = None,
     chapter_titles_de: dict[int, str] | None = None,
     bilingual: bool = False,
+    target_lang: str = "de",
+    source_lang: str = "en",
 ) -> EpubResult:
-    """Erzeugt die EPUB-Datei. translations[index] = None erzeugt eine Notiz im Kapitel."""
+    """Erzeugt die EPUB-Datei. translations[index] = None erzeugt eine Notiz im Kapitel.
+
+    target_lang: BCP-47-Code der Zielsprache (dc:language, lang-Attribute, deutsche
+    Anführungszeichen nur bei "de"); source_lang: nur für den Hinweistext bei Fehlern.
+    """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     chapter_titles_de = chapter_titles_de or {}
+    lang = target_lang if target_lang in TARGET_LANG_IDS else "de"
+    lang_name = LANGUAGE_NAMES_DE.get(lang, lang)
+    lang_adj = TARGET_LANG_ADJECTIVE.get(lang, "Deutsche")
+    note_failed = failed_note(source_lang)
 
     if title_de is None:
         first_idx = next((i for i, ch in enumerate(book.chapters) if ch.title), None)
@@ -147,7 +173,7 @@ def build_epub(
     epub_book = epub.EpubBook()
     epub_book.set_identifier(f"urn:gideons-uebersetzer:{book.path.name}")
     epub_book.set_title(title_de)
-    epub_book.set_language("de")
+    epub_book.set_language(lang)
     epub_book.add_author(book.author or "Unbekannt")
 
     css_item = epub.EpubItem(
@@ -160,9 +186,9 @@ def build_epub(
 
     # Titelseite
     note_text = (
-        "Zweisprachige Ausgabe (Original &amp; Deutsch), automatisch erstellt"
+        f"Zweisprachige Ausgabe (Original &amp; {html.escape(lang_name)}), automatisch erstellt"
         if bilingual
-        else "Deutsche Übersetzung, automatisch erstellt"
+        else f"{lang_adj} Übersetzung, automatisch erstellt"
     )
     title_html = _xhtml(
         title_de,
@@ -171,8 +197,9 @@ def build_epub(
         f"<p>{html.escape(book.author or 'Unbekannt')}</p>\n"
         f'<p class="note">{note_text}</p>\n'
         "</div>",
+        lang=lang,
     )
-    title_item = epub.EpubHtml(uid="titlepage", file_name="titlepage.xhtml", lang="de")
+    title_item = epub.EpubHtml(uid="titlepage", file_name="titlepage.xhtml", lang=lang)
     title_item.content = title_html
     title_item.add_item(css_item)
     epub_book.add_item(title_item)
@@ -182,11 +209,11 @@ def build_epub(
     for chunk in sorted(chunks, key=lambda c: c.index):
         translation = translations.get(chunk.index)
         if translation is None:
-            chapter_texts[chunk.chapter_index].append(f'<p class="failed-note">{FAILED_NOTE}</p>')
+            chapter_texts[chunk.chapter_index].append(f'<p class="failed-note">{html.escape(note_failed)}</p>')
         elif bilingual:
-            chapter_texts[chunk.chapter_index].append(_bilingual_to_html(chunk.text, translation))
+            chapter_texts[chunk.chapter_index].append(_bilingual_to_html(chunk.text, translation, target_lang=lang))
         else:
-            chapter_texts[chunk.chapter_index].append(_paragraphs_to_html(translation))
+            chapter_texts[chunk.chapter_index].append(_paragraphs_to_html(translation, target_lang=lang))
 
     toc_entries = [epub.Link("titlepage.xhtml", "Titel", "titlepage")]
     for i, chapter in enumerate(book.chapters):
@@ -196,8 +223,8 @@ def build_epub(
         body = "\n".join(chapter_texts.get(i, [])) or "<p></p>"
         if raw_title:
             body = f"<h1>{html.escape(raw_title)}</h1>\n" + body
-        item = epub.EpubHtml(uid=f"chap{i}", file_name=f"chap_{i}.xhtml", lang="de", title=title)
-        item.content = _xhtml(title, body)
+        item = epub.EpubHtml(uid=f"chap{i}", file_name=f"chap_{i}.xhtml", lang=lang, title=title)
+        item.content = _xhtml(title, body, lang=lang)
         item.add_item(css_item)
         epub_book.add_item(item)
         epub_book.spine.append(item)

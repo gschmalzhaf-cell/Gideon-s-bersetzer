@@ -68,3 +68,30 @@ def test_model_presets_default_is_first():
     assert settings.model_preset_index("irgendwas/anders", "x.gguf") == -1
     ids = [p["id"] for p in settings.MODEL_PRESETS]
     assert "translategemma-12b" in ids and "translategemma-4b" in ids
+
+
+def test_target_lang_default_and_validation(tmp_path):
+    assert settings.Settings().target_lang == "de"
+    path = tmp_path / "settings.json"
+    path.write_text('{"target_lang": "en"}', encoding="utf-8")
+    assert settings.load_settings(path).target_lang == "en"
+    path.write_text('{"target_lang": "xx"}', encoding="utf-8")
+    assert settings.load_settings(path).target_lang == "de"
+
+
+def test_load_settings_resets_source_when_equal_to_target(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"source_lang": "de", "target_lang": "de"}', encoding="utf-8")
+    loaded = settings.load_settings(path)
+    assert loaded.target_lang == "de"
+    assert loaded.source_lang == "auto"  # gleiche Ausgangs-/Zielsprache -> auto
+    path.write_text('{"source_lang": "de", "target_lang": "en"}', encoding="utf-8")
+    loaded = settings.load_settings(path)
+    assert loaded.source_lang == "de" and loaded.target_lang == "en"
+
+
+def test_target_lang_tables_complete():
+    assert settings.TARGET_LANG_IDS == {"de", "en", "fr", "es", "it"}
+    assert set(settings.TARGET_LANG_FILENAME) == settings.TARGET_LANG_IDS
+    assert set(settings.TARGET_LANG_ADJECTIVE) == settings.TARGET_LANG_IDS
+    assert "de" in {sid for sid, _ in settings.SOURCE_LANGUAGES}

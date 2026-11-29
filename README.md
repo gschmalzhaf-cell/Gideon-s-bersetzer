@@ -68,6 +68,7 @@ python -m gideons_uebersetzer uebersetzen buch.pdf --retry-failed
 
 # Online-Notnagel (nur mit bewusstem --online)
 python -m gideons_uebersetzer uebersetzen buch.pdf --tool api --online --api-key ...
+python -m gideons_uebersetzer uebersetzen buch.pdf --target-lang en     # Zielsprache wählen (Standard: Deutsch)
 
 # Diagnose-Report (ohne API-Schlüssel / Buchinhalte) & manuelles Update
 python -m gideons_uebersetzer report

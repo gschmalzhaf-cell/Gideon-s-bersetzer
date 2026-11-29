@@ -96,18 +96,24 @@ def is_likely_german(text: str) -> bool:
     return detect_language(text) == "de"
 
 
-def resolve_source_language(setting_lang: str, sample_text: str) -> str:
-    """Bestimmt die effektive Ausgangssprache ('en', 'fr', 'es', 'it').
+def is_likely_language(text: str, lang: str) -> bool:
+    """True, wenn der Text klar überwiegend in der angegebenen Sprache wirkt."""
+    return detect_language(text) == lang
 
-    Bei setting_lang='auto' wird die Sprache automatisch erkannt; bei 'unknown' oder 'de'
-    wird sicher auf 'en' zurückgefallen.
+
+def resolve_source_language(setting_lang: str, sample_text: str, target_lang: str = "de") -> str:
+    """Bestimmt die effektive Ausgangssprache ('en', 'fr', 'es', 'it', 'de').
+
+    Bei setting_lang='auto' wird die Sprache automatisch erkannt. Eine erkannte bzw.
+    gewählte Sprache, die der Zielsprache entspricht, ist unsinnig; dann wird auf 'en'
+    (bzw. 'de', falls das Ziel Englisch ist) zurückgefallen.
     """
-    if setting_lang in ("en", "fr", "es", "it"):
+    if setting_lang in ("en", "fr", "es", "it", "de") and setting_lang != target_lang:
         return setting_lang
     detected = detect_language(sample_text)
-    if detected in ("en", "fr", "es", "it"):
+    if detected in ("en", "fr", "es", "it", "de") and detected != target_lang:
         return detected
-    return "en"
+    return "de" if target_lang == "en" else "en"
 
 
 # Häufige großgeschriebene Wörter, die keine Eigennamen für das Auto-Glossar sind.

@@ -55,15 +55,42 @@ def model_preset_index(repo: str, filename: str) -> int:
 DEFAULT_CHUNK_WORDS = 1500
 DEFAULT_TEMPERATURE = 0.3
 
-# Unterstützte Ausgangssprachen (Ziel ist immer Deutsch).
+# Unterstützte Ausgangssprachen (auto oder konkreter Code).
 SOURCE_LANGUAGES = [
     ("auto", "Automatisch erkennen (Empfohlen)"),
     ("en", "Englisch"),
     ("fr", "Französisch"),
     ("es", "Spanisch"),
     ("it", "Italienisch"),
+    ("de", "Deutsch"),
 ]
 SOURCE_LANG_IDS = {sid for sid, _label in SOURCE_LANGUAGES}
+
+# Wählbare Zielsprachen (Übersetzungsziel; Standard Deutsch).
+TARGET_LANGUAGES = [
+    ("de", "Deutsch"),
+    ("en", "Englisch"),
+    ("fr", "Französisch"),
+    ("es", "Spanisch"),
+    ("it", "Italienisch"),
+]
+TARGET_LANG_IDS = {tid for tid, _label in TARGET_LANGUAGES}
+# Dateisuffix je Zielsprache, z. B. "Titel (englisch).epub".
+TARGET_LANG_FILENAME = {
+    "de": "deutsch",
+    "en": "englisch",
+    "fr": "französisch",
+    "es": "spanisch",
+    "it": "italienisch",
+}
+# Adjektiv je Zielsprache für Hinweistexte, z. B. „Deutsche Übersetzung“.
+TARGET_LANG_ADJECTIVE = {
+    "de": "Deutsche",
+    "en": "Englische",
+    "fr": "Französische",
+    "es": "Spanische",
+    "it": "Italienische",
+}
 
 # Stil- & Genre-Profile für die Übersetzung.
 STYLE_PROFILES = [
@@ -135,7 +162,8 @@ class Settings:
     ocr_enabled: bool = True  # gescannte PDF-Seiten per OCR erkennen
     ocr_backend: str = "local"  # "local" (RapidOCR) oder "mistral" (nur im Online-Betrieb)
     theme: str = "seasonal"  # "seasonal" (kuschelig, wechselt mit der Jahreszeit), "light" oder "dark"
-    source_lang: str = "auto"  # "auto", "en", "fr", "es", "it"
+    source_lang: str = "auto"  # "auto", "en", "fr", "es", "it", "de"
+    target_lang: str = "de"  # "de", "en", "fr", "es", "it"
     style_profile: str = "literary"  # "literary", "nonfiction", "technical"
     bilingual: bool = False  # Zweisprachiges EPUB (Original + Deutsch)
     auto_glossary: bool = True  # Wiederkehrende Eigennamen vorab als Glossar erkennen
@@ -182,6 +210,11 @@ def load_settings(path: Path | None = None) -> Settings:
     if settings.theme not in ("seasonal", "light", "dark"):
         settings.theme = "seasonal"
     if settings.source_lang not in SOURCE_LANG_IDS:
+        settings.source_lang = "auto"
+    if settings.target_lang not in TARGET_LANG_IDS:
+        settings.target_lang = "de"
+    if settings.source_lang != "auto" and settings.source_lang == settings.target_lang:
+        # Gleiche Ausgangs- und Zielsprache ist Unsinn -> automatische Erkennung
         settings.source_lang = "auto"
     if settings.style_profile not in STYLE_PROFILE_IDS:
         settings.style_profile = "literary"
