@@ -7,6 +7,8 @@ Er wird niemals automatisch aktiviert.
 from __future__ import annotations
 
 import json
+import random
+import time
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit, urlunsplit
@@ -17,6 +19,50 @@ from .translator_base import CancelledError, content_to_str
 
 CONNECT_TIMEOUT = 15
 READ_TIMEOUT = 180
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_BACKOFF_BASE = 1.0
+MAX_BACKOFF_SECONDS = 30.0
+
+
+def _parse_retry_after(headers) -> float | None:
+    """Liest einen numerischen Retry-After-Header (Sekunden), gedeckelt auf MAX_BACKOFF_SECONDS."""
+    if not headers or not hasattr(headers, "get"):
+        return None
+    raw = headers.get("Retry-After") or headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        val = float(str(raw).strip())
+    except ValueError:
+        return None
+    if val < 0:
+        return None
+    return min(val, MAX_BACKOFF_SECONDS)
+
+
+def _retry_delay(attempt: int, backoff_base: float, headers=None) -> float:
+    """Berechnet Wartezeit mit Retry-After-Vorrang, sonst Exponential Backoff + Jitter."""
+    retry_after = _parse_retry_after(headers)
+    if retry_after is not None:
+        return retry_after
+    if backoff_base <= 0:
+        return 0.0
+    base = min(MAX_BACKOFF_SECONDS, backoff_base * (2 ** attempt))
+    jitter = random.uniform(0.0, base * 0.25)
+    return min(MAX_BACKOFF_SECONDS, base + jitter)
+
+
+def _sleep_cancelable(delay: float, cancel_event) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise CancelledError("Übersetzung abgebrochen.")
+    if delay <= 0:
+        return
+    if cancel_event is not None:
+        if cancel_event.wait(delay):
+            raise CancelledError("Übersetzung abgebrochen.")
+    else:
+        time.sleep(delay)
 
 
 class ApiError(Exception):
@@ -24,7 +70,15 @@ class ApiError(Exception):
 
 
 class ApiTranslator:
-    def __init__(self, api_key: str, model: str, endpoint: str, temperature: float = 0.3):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        endpoint: str,
+        temperature: float = 0.3,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        backoff_base: float = DEFAULT_BACKOFF_BASE,
+    ):
         if not api_key:
             raise ApiError(
                 "Es ist kein API-Schlüssel eingetragen. Bitte in den Einstellungen "
@@ -34,6 +88,8 @@ class ApiTranslator:
         self.model = model
         self.endpoint = endpoint
         self.temperature = temperature
+        self.max_retries = max(0, int(max_retries))
+        self.backoff_base = float(backoff_base)
 
     def translate_stream(
         self,
@@ -45,6 +101,9 @@ class ApiTranslator:
         """Übersetzt per Streaming und liefert (fertiger Text, gesendete Zeichen).
 
         Die Zeichenzahl ermöglicht eine nachvollziehbare Kostenschätzung.
+        Transiente Fehler (HTTP 429, 500, 502, 503, 504 und Verbindungsfehler) werden
+        mit Exponential Backoff (+ Jitter / Retry-After) bis zu max_retries Mal wiederholt;
+        Client-Fehler (400/401/422) schlagen sofort fehl.
         """
         # content kann laut API-Schema string ODER Liste von Content-Chunks sein
         chars_sent = sum(len(content_to_str(m.get("content", ""))) for m in messages)
@@ -59,35 +118,60 @@ class ApiTranslator:
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
         }
-        try:
-            response = requests.post(
-                self.endpoint,
-                json=payload,
-                headers=headers,
-                stream=True,
-                timeout=(CONNECT_TIMEOUT, READ_TIMEOUT),
-            )
-        except requests.Timeout as exc:
-            raise ApiError("Zeitüberschreitung bei der Verbindung zu Mistral. Bitte erneut versuchen.") from exc
-        except requests.RequestException as exc:
-            raise ApiError(f"Die Mistral-API ist nicht erreichbar: {exc}") from exc
+        response = None
+        for attempt in range(self.max_retries + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise CancelledError("Übersetzung abgebrochen.")
+            try:
+                response = requests.post(
+                    self.endpoint,
+                    json=payload,
+                    headers=headers,
+                    stream=True,
+                    timeout=(CONNECT_TIMEOUT, READ_TIMEOUT),
+                )
+            except requests.Timeout as exc:
+                if attempt < self.max_retries:
+                    _sleep_cancelable(_retry_delay(attempt, self.backoff_base), cancel_event)
+                    continue
+                raise ApiError("Zeitüberschreitung bei der Verbindung zu Mistral. Bitte erneut versuchen.") from exc
+            except requests.RequestException as exc:
+                if attempt < self.max_retries:
+                    _sleep_cancelable(_retry_delay(attempt, self.backoff_base), cancel_event)
+                    continue
+                raise ApiError(f"Die Mistral-API ist nicht erreichbar: {exc}") from exc
 
-        if response.status_code != 200:
+            if response.status_code == 200:
+                break
+
+            status = response.status_code
+            resp_headers = getattr(response, "headers", None)
+            if status in RETRYABLE_STATUS_CODES and attempt < self.max_retries:
+                response.close()
+                _sleep_cancelable(_retry_delay(attempt, self.backoff_base, resp_headers), cancel_event)
+                continue
+
             detail = ""
             try:
                 detail = response.json().get("message", "") or response.text[:200]
             except ValueError:
                 detail = response.text[:200]
-            if response.status_code == 401:
+            if status == 401:
                 msg = "Der API-Schlüssel wurde von Mistral abgelehnt (HTTP 401). Bitte Schlüssel prüfen."
-            elif response.status_code == 429:
+            elif status == 429:
                 msg = "Zu viele Anfragen bei Mistral (HTTP 429). Bitte kurz warten und erneut versuchen."
-            elif response.status_code >= 500:
-                msg = f"Mistral-Serverproblem (HTTP {response.status_code}). Bitte später erneut versuchen."
+            elif status >= 500:
+                msg = f"Mistral-Serverproblem (HTTP {status}). Bitte später erneut versuchen."
             else:
-                msg = f"API-Fehler (HTTP {response.status_code}): {detail}"
+                msg = f"API-Fehler (HTTP {status}): {detail}"
             response.close()
             raise ApiError(msg)
+
+        # SSE ist immer UTF-8; requests fällt sonst ohne charset-Header auf ISO-8859-1 zurück (Umlaut-Mojibake).
+        try:
+            response.encoding = "utf-8"
+        except Exception:
+            pass
 
         parts: list[str] = []
         try:

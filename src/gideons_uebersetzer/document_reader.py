@@ -53,7 +53,7 @@ class _EpubHtmlParser(HTMLParser):
             self.blocks.append((text, heading))
 
     def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style"):
+        if tag in ("script", "style", "head", "title"):
             self._skip += 1
             return
         if self._skip:
@@ -67,7 +67,7 @@ class _EpubHtmlParser(HTMLParser):
             self._heading = False
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style") and self._skip:
+        if tag in ("script", "style", "head", "title") and self._skip:
             self._skip -= 1
             return
         if self._skip:
@@ -153,7 +153,7 @@ def _read_docx(path: Path) -> PdfBook:
         if not text:
             continue
         style = (para.style.name if para.style else "").lower()
-        if style.startswith("heading") or style == "title":
+        if style.startswith(("heading", "überschrift")) or style in ("title", "titel"):
             current = Chapter(title=text)
             chapters.append(current)
         else:

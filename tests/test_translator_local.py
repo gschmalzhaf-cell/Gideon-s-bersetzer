@@ -51,3 +51,50 @@ def test_translate_stream_plain_strings():
     ]
     t = _translator_with_llm(FakeLlm(chunks))
     assert t.translate_stream([{"role": "user", "content": "abc"}], temperature=0.0) == "Ein Satz."
+
+
+def test_llama_loadable_frozen_uses_probe_flag(monkeypatch):
+    import sys
+
+    from gideons_uebersetzer import translator_local
+
+    seen = []
+
+    class R:
+        returncode = 0
+
+    def fake_run(cmd, **kwargs):
+        seen.append((cmd, kwargs))
+        return R()
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(translator_local.subprocess, "run", fake_run)
+    assert translator_local.llama_loadable() is True
+    assert seen and seen[0][0] == [sys.executable, "--probe-llama"]
+
+
+def test_app_probe_llama_fast_path(monkeypatch):
+    import sys
+    import types
+
+    from gideons_uebersetzer import app
+
+    monkeypatch.setattr(sys, "argv", ["Gideons-Uebersetzer", "--probe-llama"])
+    monkeypatch.setitem(sys.modules, "llama_cpp", types.ModuleType("llama_cpp"))
+    assert app.main() == 0
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", None)
+    assert app.main() == 1
+
+
+def test_local_translator_close_calls_llm_close():
+    closed = []
+
+    class CloseableLlm(FakeLlm):
+        def close(self):
+            closed.append(True)
+
+    t = _translator_with_llm(CloseableLlm([]))
+    t.close()
+    assert closed == [True]
+    assert not hasattr(t, "llm")

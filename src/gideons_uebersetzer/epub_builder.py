@@ -249,6 +249,7 @@ def build_epub(
     epub_book.add_item(epub.EpubNav())
     epub_book.add_item(epub.EpubNcx())
     epub_book.toc = toc_entries
+    epub_book.spine.insert(0, title_item)
     if cover_png:
         epub_book.spine.insert(0, "cover")
     epub_book.spine.insert(0, "nav")

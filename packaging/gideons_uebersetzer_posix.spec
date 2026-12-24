@@ -15,8 +15,11 @@ import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 SPEC_DIR = SPECPATH
+ASSETS_DIR = os.path.join(SPEC_DIR, "..", "src", "gideons_uebersetzer", "assets")
 
 datas = []
+if os.path.isdir(ASSETS_DIR):
+    datas.append((ASSETS_DIR, os.path.join("gideons_uebersetzer", "assets")))
 binaries = []
 hiddenimports = [
     "gideons_uebersetzer",

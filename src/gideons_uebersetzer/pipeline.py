@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import epub_builder, intelligence, vocab_export
+from . import epub_builder, intelligence, pdf_reader, vocab_export
 from .cache import STATUS_DONE, STATUS_FAILED, TranslationCache
 from .pdf_reader import PdfBook
 from .settings import TARGET_LANG_IDS
@@ -30,6 +30,16 @@ from .translator_base import (
     sanitize_translation,
     split_into_chunks,
 )
+
+TRANSLATEGEMMA_MAX_CHUNK_WORDS = 750
+
+
+def _effective_chunk_size(settings) -> int:
+    """Effektive Chunk-Größe in Wörtern (schützt TranslateGemmas 2K-Token-Kontextfenster)."""
+    size = int(getattr(settings, "chunk_size", 1500) or 1500)
+    if prompt_format_for(settings) == "translategemma":
+        return min(size, TRANSLATEGEMMA_MAX_CHUNK_WORDS)
+    return size
 
 
 @dataclass
@@ -90,6 +100,7 @@ class TranslationPipeline:
         output_path: str | Path | None = None,
         cover_png: bytes | None = None,
         retry_failed: bool = False,
+        keep_cache: bool | None = None,
     ):
         self.book = book
         self.translator = translator
@@ -98,8 +109,14 @@ class TranslationPipeline:
         self.listener = listener or PipelineListener()
         self.cancel_event = cancel_event or threading.Event()
         self.retry_failed = retry_failed
+        self.keep_cache = (
+            bool(keep_cache)
+            if keep_cache is not None
+            else bool(getattr(settings, "keep_cache_after_success", True))
+        )
         user_glossary = glossary if glossary is not None else load_glossary(settings.glossary_path)
-        self.chunks = split_into_chunks(book.chapters, settings.chunk_size)
+        self._effective_chunk_words = _effective_chunk_size(settings)
+        self.chunks = split_into_chunks(book.chapters, self._effective_chunk_words)
 
         # Automatisches Buch-Glossar (Eigennamen/Orte vorab extrahieren, Nutzer-Glossar hat Vorrang)
         if getattr(settings, "auto_glossary", True):
@@ -121,6 +138,12 @@ class TranslationPipeline:
         )
         self.style_profile = getattr(settings, "style_profile", "literary")
         self.bilingual = bool(getattr(settings, "bilingual", False))
+
+        # Cache-Zielsprache abgleichen (alte Caches ohne target_lang bleiben nutzbar)
+        cache_lang = getattr(self.cache, "target_lang", "") or ""
+        self._cache_lang_mismatch = bool(cache_lang and cache_lang != self.target_lang)
+        if not cache_lang:
+            self.cache.target_lang = self.target_lang
 
         if output_path is None:
             out_dir = settings.resolved_output_dir()
@@ -295,7 +318,7 @@ class TranslationPipeline:
         )
         for ci in range(len(self.book.chapters)):
             if self._cancelled():
-                break
+                raise CancelledError("Übersetzung abgebrochen.")
             src = "\n\n".join(c.text for c in self.chunks if c.chapter_index == ci)
             if not src.strip():
                 continue
@@ -306,6 +329,8 @@ class TranslationPipeline:
             )
             try:
                 res = self.translator.translate_stream(msgs, temperature=0.0, on_token=None, cancel_event=self.cancel_event)
+            except CancelledError:
+                raise
             except Exception:
                 continue
             raw = res[0] if isinstance(res, tuple) else res
@@ -323,18 +348,36 @@ class TranslationPipeline:
         translations: dict[int, str | None] = {}
         chars_sent = 0
 
-        # Vorab-Spracherkennung & Hinweise
-        if intelligence.is_likely_german(self._sample_text):
+        # Vorab-Spracherkennung & Hinweise (zielsprach-abhängig)
+        tgt_name = intelligence.LANGUAGE_NAMES_DE.get(self.target_lang, self.target_lang)
+        if intelligence.is_likely_language(self._sample_text, self.target_lang):
             self.listener.on_log(
-                "Hinweis: Der Quelltext wirkt bereits überwiegend deutsch – bitte prüfen, ob das richtige Dokument gewählt wurde."
+                f"Hinweis: Der Quelltext wirkt bereits überwiegend in der Zielsprache ({tgt_name}) – "
+                "bitte prüfen, ob Dokument und Zielsprache stimmen."
             )
         else:
             lang_name = intelligence.LANGUAGE_NAMES_DE.get(self.source_lang, self.source_lang)
-            self.listener.on_log(f"Ausgangssprache: {lang_name} · Stil-Profil: {self.style_profile}")
+            self.listener.on_log(
+                f"Ausgangssprache: {lang_name} → Zielsprache: {tgt_name} · Stil-Profil: {self.style_profile}"
+            )
+        if prompt_format_for(self.settings) == "translategemma" and int(getattr(self.settings, "chunk_size", 1500)) > TRANSLATEGEMMA_MAX_CHUNK_WORDS:
+            self.listener.on_log(
+                f"TranslateGemma-Kontextschutz: Abschnittsgröße auf {self._effective_chunk_words} Wörter begrenzt (2K-Token-Fenster)."
+            )
         if self.auto_glossary_count:
             self.listener.on_log(
                 f"Auto-Glossar: {self.auto_glossary_count} wiederkehrende Begriffe/Eigennamen erkannt."
             )
+
+        if self._cache_lang_mismatch:
+            self.listener.on_log(
+                f"Hinweis: Vorhandener Zwischenspeicher war für Zielsprache „{self.cache.target_lang}“ – "
+                f"Übersetzung startet neu für „{self.target_lang}“."
+            )
+            self.cache.chunks.clear()
+            self.cache.chapter_titles.clear()
+            self.cache.summaries.clear()
+            self.cache.target_lang = self.target_lang
 
         resumed = any(
             (cached := self.cache.get(c.index)) is not None and cached.status == STATUS_DONE
@@ -366,6 +409,7 @@ class TranslationPipeline:
                 if cached.status == STATUS_DONE:
                     translations[chunk.index] = cached.translation
                     context.extend(p for p in cached.translation.split("\n\n") if p.strip())
+                    context = context[-2:]
                     done += 1
                     continue
                 if cached.status == STATUS_FAILED and not self.retry_failed:
@@ -383,6 +427,7 @@ class TranslationPipeline:
                 self.cache.record(chunk.index, chunk.text, translation, STATUS_DONE)
                 translations[chunk.index] = translation
                 context.extend(p for p in translation.split("\n\n") if p.strip())
+                context = context[-2:]
             except CancelledError:
                 raise
             except ChunkFailedError as exc:
@@ -426,6 +471,13 @@ class TranslationPipeline:
 
         summaries = self._make_summaries() if getattr(self.settings, "summaries", False) else None
 
+        # Übersetzte Kapitelüberschriften & Zusammenfassungen für Post-Editing/Rebuild im Cache sichern
+        self.cache.target_lang = self.target_lang
+        if chapter_titles_de:
+            self.cache.chapter_titles = dict(chapter_titles_de)
+        if summaries:
+            self.cache.summaries = dict(summaries)
+
         first_idx = next((i for i, ch in enumerate(self.book.chapters) if ch.title), None)
         title_de = (
             chapter_titles_de.get(first_idx)
@@ -463,17 +515,25 @@ class TranslationPipeline:
                         voice_id=voice_id,
                         speed=speed,
                         progress_cb=lambda i, n: self.listener.on_log(f"Hörbuch: Kapitel {i}/{n} vertont."),
+                        cancel_event=self.cancel_event,
+                        chapter_titles=chapter_titles_de,
                     )
                 )
                 self.listener.on_log(f"Hörbuch fertig: {audio_dir}")
+            except CancelledError:
+                raise
             except tts.TtsUnavailableError as exc:
                 self.listener.on_log(f"TTS übersprungen: {exc}")
             except Exception as exc:
                 self.listener.on_log(f"TTS fehlgeschlagen ({exc}) – EPUB ist trotzdem fertig.")
 
         if result.failed_chunks == 0:
-            self.cache.clear()
+            if self.keep_cache:
+                self.cache.save()
+            else:
+                self.cache.clear()
         else:
+            self.cache.save()
             self.listener.on_log(
                 f"Zwischenspeicher für {result.failed_chunks} fehlgeschlagene(n) Abschnitt(e) behalten – "
                 "gezieltes Nachübersetzen möglich."
@@ -500,28 +560,40 @@ class ChunkFailedError(Exception):
     """Ein Abschnitt blieb nach allen Versuchen ohne brauchbares Ergebnis."""
 
 
-def rebuild_epub_from_cache(book, settings, cache) -> Path:
+def rebuild_epub_from_cache(book, settings, cache, cover_png: bytes | None = None) -> Path:
     """Baut das EPUB erneut aus dem Zwischenspeicher (z. B. nach Post-Editing im Dialog).
 
     Nutzt nur bereits erfolgreiche Übersetzungen (STATUS_DONE); fehlgeschlagene
-    Abschnitte erscheinen als Notiz im EPUB.
+    Abschnitte erscheinen als Notiz im EPUB. Übernimmt gespeicherte übersetzte
+    Kapitelüberschriften, Zusammenfassungen und bei PDFs das Deckbild.
     """
-    chunks = split_into_chunks(book.chapters, settings.chunk_size)
+    chunks = split_into_chunks(book.chapters, _effective_chunk_size(settings))
     translations: dict[int, str | None] = {}
     for c in chunks:
         entry = cache.get(c.index)
         translations[c.index] = entry.translation if entry is not None and entry.status == STATUS_DONE else None
     sample = " ".join(c.text for c in chunks[:2])[:1800]
-    target_lang = getattr(settings, "target_lang", "de")
+    target_lang = getattr(cache, "target_lang", "") or getattr(settings, "target_lang", "de")
     if target_lang not in TARGET_LANG_IDS:
         target_lang = "de"
     source_lang = intelligence.resolve_source_language(getattr(settings, "source_lang", "auto"), sample, target_lang=target_lang)
     out_path = settings.resolved_output_dir() / epub_builder.output_filename(
         book.title, bilingual=bool(getattr(settings, "bilingual", False)), target_lang=target_lang
     )
+    if cover_png is None and getattr(book, "path", None) and Path(book.path).suffix.lower() == ".pdf" and Path(book.path).is_file():
+        cover_png = pdf_reader.extract_cover_png(book.path)
+    chapter_titles_de = getattr(cache, "chapter_titles", None) or None
+    summaries = getattr(cache, "summaries", None) or None
     result = epub_builder.build_epub(
-        book, chunks, translations, out_path,
+        book,
+        chunks,
+        translations,
+        out_path,
+        cover_png=cover_png,
+        chapter_titles_de=chapter_titles_de,
         bilingual=bool(getattr(settings, "bilingual", False)),
-        target_lang=target_lang, source_lang=source_lang,
+        target_lang=target_lang,
+        source_lang=source_lang,
+        summaries=summaries,
     )
     return result.path

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import tempfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -172,6 +173,7 @@ class Settings:
     tts_speed: float = 1.0  # 1.0 = normal, >1 schneller
     auto_glossary: bool = True  # Wiederkehrende Eigennamen vorab als Glossar erkennen
     auto_continue_queue: bool = False  # gespeicherte Warteschlange beim Start automatisch abarbeiten
+    keep_cache_after_success: bool = True  # Zwischenspeicher nach Erfolg behalten (ermöglicht Post-Editing/Rebuild)
     first_start_done: bool = False
 
     def resolved_model_path(self) -> Path:
@@ -227,10 +229,29 @@ def load_settings(path: Path | None = None) -> Settings:
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:
-    """Speichert die Einstellungen atomar (erst temporäre Datei, dann Umbenennen)."""
+    """Speichert die Einstellungen atomar (eindeutige temporäre Datei + Umbenennen, POSIX 0600)."""
     path = path or default_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(settings.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    payload = json.dumps(settings.to_dict(), indent=2, ensure_ascii=False)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(payload)
+            fh.flush()
+        if os.name != "nt":
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return path

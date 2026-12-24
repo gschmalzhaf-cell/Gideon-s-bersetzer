@@ -9,6 +9,7 @@ Zweistufig ohne harte Java-Abhängigkeit:
 
 from __future__ import annotations
 
+import posixpath
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -107,10 +108,10 @@ def check_epub(path: str | Path, run_epubcheck: bool = True) -> EpubCheckResult:
                     manifest_ids.add(iid)
                 if iid and href:
                     manifest_hrefs[iid] = href
-        base = str(Path(opf).parent)
+        base = posixpath.dirname(opf)
         missing = []
         for iid, href in manifest_hrefs.items():
-            full = f"{base}/{href}" if base != "." else href
+            full = posixpath.normpath(f"{base}/{href}") if base else posixpath.normpath(href)
             if full not in names and href not in names:
                 missing.append(f"{iid} -> {href}")
         for m in missing:

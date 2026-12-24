@@ -1,13 +1,14 @@
-"""Erzeugt die grafischen Assets für App und Inno-Setup-Installer im kuscheligen Design.
+"""Erzeugt die grafischen Assets für App und Inno-Setup-Installer im „Cozy Literary Atelier“-Design.
 
 Wird vor dem Windows-Build (oder beim Erneuern der Paket-Assets) ausgeführt und
 schreibt deterministische Dateien nach `packaging/`:
-  - `app_icon.ico` (Multi-Size-ICO: 16, 32, 48, 64, 256 px – Buch + Übersetzungspfeil in warmer Kastanien-/Gold-Palette)
-  - `wizard_banner.bmp` (164x314 px, 24-Bit-BMP – Seitenbanner für Inno Setup)
-  - `wizard_small.bmp` (55x58 px, 24-Bit-BMP – Kopfbild oben rechts für Inno Setup)
+  - `app_icon.ico` (Multi-Size-ICO: 16, 32, 48, 64, 256 px – abgeleitet aus Nano-Banana-Master `src/gideons_uebersetzer/assets/app_icon_256.png`)
+  - `wizard_banner.bmp` (164x314 px, 24-Bit-BMP – Seitenbanner für Inno Setup aus `packaging/wizard_banner_art.png` + scharfe Qt-Typografie)
+  - `wizard_small.bmp` (55x58 px, 24-Bit-BMP – Kopfbild oben rechts für Inno Setup aus dem App-Emblem)
 
-Nutzt PySide6 (QPainter/QImage) zum Zeichnen und verpackt das Multi-Size-ICO direkt
-mit der Python-Standardbibliothek (`struct`), sodass keine Zusatzabhängigkeit wie Pillow nötig ist.
+Fällt auf prozedurale QPainter-Grafik zurück, falls die Master-PNGs fehlen.
+Nutzt PySide6 (QPainter/QImage) und verpackt das Multi-Size-ICO direkt mit `struct`,
+sodass keine Zusatzabhängigkeit wie Pillow nötig ist.
 """
 
 from __future__ import annotations
@@ -27,13 +28,15 @@ from PySide6.QtGui import (
 )
 
 PACKAGING_DIR = Path(__file__).resolve().parent
+APP_ASSETS_DIR = PACKAGING_DIR.parent / "src" / "gideons_uebersetzer" / "assets"
+ICON_MASTER_PNG = APP_ASSETS_DIR / "app_icon_256.png"
+BANNER_MASTER_PNG = PACKAGING_DIR / "wizard_banner_art.png"
 
 
 def draw_book_badge(painter: QPainter, rect: QRectF) -> None:
-    """Zeichnet das App-Symbol (abgerundetes Kastanien-Wappen mit offenem Buch und EN→DE-Bogen)."""
+    """Fallback: Zeichnet das App-Symbol prozedural (abgerundetes Kastanien-Wappen mit offenem Buch)."""
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-    # Hintergrund-Wappen (warmer Herbst-/Kastanien-Verlauf)
     bg_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
     bg_grad.setColorAt(0.0, QColor("#d07a2e"))
     bg_grad.setColorAt(0.55, QColor("#b5651d"))
@@ -46,7 +49,6 @@ def draw_book_badge(painter: QPainter, rect: QRectF) -> None:
     badge_rect = rect.adjusted(inset, inset, -inset, -inset)
     painter.drawRoundedRect(badge_rect, radius, radius)
 
-    # Offenes Buch in der Mitte (warmes Creme)
     cx = rect.center().x()
     cy = rect.center().y() + rect.height() * 0.03
     bw = rect.width() * 0.62
@@ -58,12 +60,10 @@ def draw_book_badge(painter: QPainter, rect: QRectF) -> None:
     arch = bh * 0.12
 
     page_path = QPainterPath()
-    # Linke Buchseite
     page_path.moveTo(cx, top_y + arch)
     page_path.quadTo(cx - bw * 0.25, top_y - arch * 0.4, left_x, top_y + arch * 0.4)
     page_path.lineTo(left_x, bot_y)
     page_path.quadTo(cx - bw * 0.25, bot_y - arch * 0.8, cx, bot_y + arch * 0.5)
-    # Rechte Buchseite
     page_path.quadTo(cx + bw * 0.25, bot_y - arch * 0.8, right_x, bot_y)
     page_path.lineTo(right_x, top_y + arch * 0.4)
     page_path.quadTo(cx + bw * 0.25, top_y - arch * 0.4, cx, top_y + arch)
@@ -72,27 +72,22 @@ def draw_book_badge(painter: QPainter, rect: QRectF) -> None:
     painter.setBrush(QColor("#fffaf1"))
     painter.drawPath(page_path)
 
-    # Buchfalz in der Mitte
     painter.setPen(QPen(QColor("#b5651d"), max(1.0, rect.width() * 0.035)))
     painter.drawLine(QPointF(cx, top_y + arch), QPointF(cx, bot_y + arch * 0.4))
 
-    # Textzeilen-Andeutung auf den Seiten + goldener Übersetzungs-Stern/Funken oben
     if rect.width() >= 32:
         line_pen = QPen(QColor("#c99b68"), max(1.0, rect.width() * 0.028))
         line_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(line_pen)
         for idx, frac in enumerate((0.30, 0.50, 0.70)):
             y = top_y + bh * frac
-            # links
             painter.drawLine(QPointF(left_x + bw * 0.09, y), QPointF(cx - bw * 0.08, y))
-            # rechts (etwas kräftiger als „übersetzter“ Text)
             r_pen = QPen(QColor("#b5651d" if idx == 0 else "#8f4f16"), max(1.0, rect.width() * 0.03))
             r_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(r_pen)
             painter.drawLine(QPointF(cx + bw * 0.08, y), QPointF(right_x - bw * 0.09, y))
             painter.setPen(line_pen)
 
-        # Kleines Lesezeichen-Band unten rechts
         ribbon = QPainterPath()
         rx = cx + bw * 0.14
         ry = bot_y - bh * 0.05
@@ -109,7 +104,23 @@ def draw_book_badge(painter: QPainter, rect: QRectF) -> None:
         painter.drawPath(ribbon)
 
 
-def render_icon_image(size: int) -> QImage:
+def _load_master_image(path: Path) -> QImage | None:
+    if not path.is_file():
+        return None
+    img = QImage(str(path))
+    return None if img.isNull() else img
+
+
+def render_icon_image(size: int, master_path: Path = ICON_MASTER_PNG) -> QImage:
+    """Rendert das App-Icon in der gewünschten Größe aus dem Nano-Banana-Master (oder QPainter-Fallback)."""
+    master = _load_master_image(master_path)
+    if master is not None:
+        return master.convertToFormat(QImage.Format.Format_ARGB32).scaled(
+            size,
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
     img = QImage(size, size, QImage.Format.Format_ARGB32)
     img.fill(Qt.GlobalColor.transparent)
     painter = QPainter(img)
@@ -118,11 +129,11 @@ def render_icon_image(size: int) -> QImage:
     return img
 
 
-def build_ico_bytes(sizes: tuple[int, ...] = (16, 32, 48, 64, 256)) -> bytes:
+def build_ico_bytes(sizes: tuple[int, ...] = (16, 32, 48, 64, 256), master_path: Path = ICON_MASTER_PNG) -> bytes:
     """Baut eine gültige Windows-.ico-Datei mit PNG-kodierten Einträgen für alle Größen."""
     png_blobs: list[bytes] = []
     for sz in sizes:
-        img = render_icon_image(sz)
+        img = render_icon_image(sz, master_path=master_path)
         ba = QByteArray()
         buf = QBuffer(ba)
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -152,57 +163,70 @@ def build_ico_bytes(sizes: tuple[int, ...] = (16, 32, 48, 64, 256)) -> bytes:
     return header + bytes(directory) + b"".join(png_blobs)
 
 
-def generate_wizard_banner(dest: Path) -> Path:
-    """Erzeugt das große Seitenbanner (164x314, 24-Bit-BMP) für Inno Setup im kuscheligen Design."""
+def generate_wizard_banner(dest: Path, art_path: Path = BANNER_MASTER_PNG) -> Path:
+    """Erzeugt das große Seitenbanner (164x314, 24-Bit-BMP) für Inno Setup aus Nano-Banana-Art + scharfer Schrift."""
     w, h = 164, 314
     img = QImage(w, h, QImage.Format.Format_RGB888)
     painter = QPainter(img)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
-    # Warmer Creme-/Amber-Verlauf passend zu theme.py
-    grad = QLinearGradient(0, 0, 0, h)
-    grad.setColorAt(0.0, QColor("#f7ead6"))
-    grad.setColorAt(0.65, QColor("#eed3b0"))
-    grad.setColorAt(1.0, QColor("#e3be8e"))
-    painter.fillRect(0, 0, w, h, grad)
+    art = _load_master_image(art_path)
+    if art is not None:
+        scaled = art.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+        sx = max(0, (scaled.width() - w) // 2)
+        sy = max(0, (scaled.height() - h) // 2)
+        painter.drawImage(0, 0, scaled, sx, sy, w, h)
 
-    # Dekorative warme Kreise im Hintergrund
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(181, 101, 29, 24))
-    painter.drawEllipse(QPointF(w * 0.85, h * 0.15), 70, 70)
-    painter.setBrush(QColor(181, 101, 29, 32))
-    painter.drawEllipse(QPointF(w * 0.15, h * 0.88), 85, 85)
+        # Sanfte Pergament-Tönung im unteren Bereich für maximalen Schriftkontrast
+        fade = QLinearGradient(0, h * 0.46, 0, h)
+        fade.setColorAt(0.0, QColor(247, 234, 214, 0))
+        fade.setColorAt(0.28, QColor(247, 234, 214, 210))
+        fade.setColorAt(1.0, QColor(238, 211, 176, 238))
+        painter.fillRect(QRectF(0, h * 0.46, w, h * 0.54), fade)
 
-    # Feiner Rahmen innen
-    painter.setPen(QPen(QColor("#d9c0a0"), 1.5))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRoundedRect(QRectF(8, 8, w - 16, h - 16), 10, 10)
+        # Dezenter Innenrahmen
+        painter.setPen(QPen(QColor(215, 190, 158, 170), 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(QRectF(6, 6, w - 12, h - 12), 8, 8)
+    else:
+        # Prozeduraler Fallback
+        grad = QLinearGradient(0, 0, 0, h)
+        grad.setColorAt(0.0, QColor("#f7ead6"))
+        grad.setColorAt(0.65, QColor("#eed3b0"))
+        grad.setColorAt(1.0, QColor("#e3be8e"))
+        painter.fillRect(0, 0, w, h, grad)
+        painter.setPen(QPen(QColor("#d9c0a0"), 1.5))
+        painter.drawRoundedRect(QRectF(8, 8, w - 16, h - 16), 10, 10)
+        badge_size = 86
+        draw_book_badge(painter, QRectF((w - badge_size) / 2, 34, badge_size, badge_size))
 
-    # Buch-Wappen im oberen Drittel
-    badge_size = 92
-    draw_book_badge(painter, QRectF((w - badge_size) / 2, 34, badge_size, badge_size))
-
-    # Titel & Untertitel im Banner
-    painter.setPen(QColor("#4a3423"))
+    # Titel & mehrsprachiger Untertitel im ruhigen unteren Bereich
+    painter.setPen(QColor("#3f2b1c"))
     f_title = QFont("DejaVu Sans", 11, QFont.Weight.Bold)
     painter.setFont(f_title)
-    painter.drawText(QRectF(12, 140, w - 24, 44), Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap, "Gideon's\nÜbersetzer")
+    painter.drawText(
+        QRectF(10, 166, w - 20, 42),
+        Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
+        "Gideon's\nÜbersetzer",
+    )
 
-    painter.setPen(QColor("#7c5e44"))
-    f_sub = QFont("DejaVu Sans", 8)
+    painter.setPen(QColor("#694d36"))
+    f_sub = QFont("DejaVu Sans", 7.5)
     painter.setFont(f_sub)
     painter.drawText(
-        QRectF(14, 192, w - 28, 60),
+        QRectF(10, 213, w - 20, 46),
         Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
-        "Englische Bücher\nlokal ins Deutsche\nübersetzen → EPUB",
+        "PDF · EPUB · DOCX\nlokal übersetzen → EPUB",
     )
 
     # Offline-Pill unten im Banner
-    pill_rect = QRectF(14, h - 50, w - 28, 26)
+    pill_rect = QRectF(14, h - 42, w - 28, 24)
     painter.setPen(QPen(QColor("#b5651d"), 1.0))
     painter.setBrush(QColor("#fffaf1"))
     painter.drawRoundedRect(pill_rect, 11, 11)
-    painter.setPen(QColor("#b5651d"))
+    painter.setPen(QColor("#9c4e12"))
     f_pill = QFont("DejaVu Sans", 7, QFont.Weight.Bold)
     painter.setFont(f_pill)
     painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, "100 % Lokal & Privat")
@@ -212,15 +236,17 @@ def generate_wizard_banner(dest: Path) -> Path:
     return dest
 
 
-def generate_wizard_small(dest: Path) -> Path:
+def generate_wizard_small(dest: Path, master_path: Path = ICON_MASTER_PNG) -> Path:
     """Erzeugt das kleine Kopfbild (55x58, 24-Bit-BMP) oben rechts im Inno-Setup-Assistenten."""
     w, h = 55, 58
     img = QImage(w, h, QImage.Format.Format_RGB888)
     painter = QPainter(img)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
     painter.fillRect(0, 0, w, h, QColor("#f7ead6"))
     size = 48
-    draw_book_badge(painter, QRectF((w - size) / 2, (h - size) / 2, size, size))
+    icon_img = render_icon_image(size, master_path=master_path)
+    painter.drawImage(int((w - size) / 2), int((h - size) / 2), icon_img)
     painter.end()
     img.save(str(dest), "BMP")
     return dest

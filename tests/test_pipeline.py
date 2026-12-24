@@ -70,7 +70,19 @@ def test_pipeline_full_run(tmp_path, sample_pdf):
     assert result.words == book.word_count
     assert result.duration_seconds >= 0
     assert result.chars_sent > 0  # Zeichenzählung (API-Betrieb) läuft mit
-    # Zwischenspeicher wurde nach erfolgreichem Lauf geleert
+    # Zwischenspeicher bleibt standardmäßig für Post-Editing/Rebuild erhalten (keep_cache_after_success=True)
+    assert pipe.cache.cache_file.is_file()
+
+
+def test_pipeline_clears_cache_when_disabled(tmp_path, sample_pdf):
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), keep_cache_after_success=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=ScriptedTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    result = pipe.run()
+    assert result.chunks_failed == 0
     assert not pipe.cache.cache_file.exists()
 
 
@@ -234,18 +246,26 @@ def test_rebuild_epub_from_cache(tmp_path, sample_pdf):
     )
     result = pipe.run()
     assert result.chunks_failed == 0
-    # Cache wurde nach erfolgreichem Lauf geleert -> frischen Cache manuell befüllen
+    # Cache bleibt nach erfolgreichem Lauf erhalten -> editieren + neu bauen inkl. Metadaten/Cover
     from gideons_uebersetzer.cache import STATUS_DONE
 
-    cache2 = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    loaded = TranslationCache.load(sample_pdf, base_dir=tmp_path)
+    assert loaded is not None
+    loaded.chapter_titles = {0: "Übersetzter Kapiteltitel"}
+    loaded.summaries = {0: "Gespeicherte Zusammenfassung."}
     for c in pipe.chunks:
-        cache2.record(c.index, c.text, f"Editierter Text {c.index}.", STATUS_DONE)
-    cache2.save()
-    out = rebuild_epub_from_cache(book, s, cache2)
+        loaded.record(c.index, c.text, f"Editierter Text {c.index}.", STATUS_DONE)
+    loaded.save()
+    out = rebuild_epub_from_cache(book, s, loaded)
     assert out.is_file() and out.name.endswith("(deutsch).epub")
     with zipfile.ZipFile(out) as zf:
+        names = set(zf.namelist())
         chap0 = zf.read("EPUB/chap_0.xhtml").decode("utf-8")
         assert "Editierter Text" in chap0
+        assert "Übersetzter Kapiteltitel" in chap0
+        assert "EPUB/chap_summaries.xhtml" in names
+        assert "Gespeicherte Zusammenfassung." in zf.read("EPUB/chap_summaries.xhtml").decode("utf-8")
+        assert any("cover" in n for n in names)
 
 
 def test_pipeline_tts_audio_dir(monkeypatch, tmp_path, sample_pdf):
@@ -279,3 +299,59 @@ def test_pipeline_normalizes_list_translation_result(tmp_path, sample_pdf):
     result = pipe.run()
     assert result.chunks_failed == 0
     assert result.chunks_done == result.chunks_total
+
+
+def test_pipeline_make_summaries_reraises_cancelled(tmp_path, sample_pdf):
+    class CancelOnSummaryTranslator:
+        def translate_stream(self, messages, temperature, on_token=None, cancel_event=None):
+            if "Fasse den folgenden Text" in messages[-1]["content"]:
+                raise BaseCancelled("abgebrochen")
+            return ("Deutscher Text für den Abschnitt. " * 20)[:400], 0
+
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), summaries=True, auto_glossary=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=CancelOnSummaryTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    with pytest.raises(CancelledError):
+        pipe.run()
+
+
+def test_pipeline_translategemma_caps_chunk_words(tmp_path):
+    from gideons_uebersetzer.pdf_reader import Chapter, Paragraph, PdfBook
+
+    long_para = " ".join(f"Word{i}." for i in range(1200))
+    book = PdfBook(path=tmp_path / "b.pdf", title="B", author="A", page_count=1,
+                   chapters=[Chapter(title="Ch 1", paragraphs=[Paragraph(long_para, 1)])])
+    s = settings_mod.Settings(chunk_size=1500, output_dir=str(tmp_path), hf_filename="translategemma-12b-it.Q4_K_M.gguf")
+    cache = TranslationCache(tmp_path / "b.pdf", tmp_path / "c.json")
+    pipe = TranslationPipeline(book=book, translator=ScriptedTranslator(), settings=s, cache=cache)
+    assert pipe._effective_chunk_words == 750
+    assert len(pipe.chunks) >= 2
+
+
+def test_pipeline_target_lang_warning_matches_target(tmp_path):
+    from gideons_uebersetzer.pdf_reader import Chapter, Paragraph, PdfBook
+
+    german_text = (
+        "Der schnelle braune Fuchs springt über den faulen Hund und läuft durch den Wald "
+        "mit seinen Freunden bis in die Nacht hinein, weil er nicht mehr warten kann."
+    )
+    book = PdfBook(path=tmp_path / "de.pdf", title="DE", author="A", page_count=1,
+                   chapters=[Chapter(title="Kapitel 1", paragraphs=[Paragraph(german_text, 1)])])
+    logs = []
+
+    class LogListener(PipelineListener):
+        def on_log(self, msg):
+            logs.append(msg)
+
+    class EnTranslator:
+        def translate_stream(self, messages, temperature, on_token=None, cancel_event=None):
+            return "The quick brown fox jumps over the lazy dog and runs through the forest with friends.", 0
+
+    s = settings_mod.Settings(source_lang="de", target_lang="en", output_dir=str(tmp_path), auto_glossary=False)
+    cache = TranslationCache(tmp_path / "de.pdf", tmp_path / "c.json")
+    pipe = TranslationPipeline(book=book, translator=EnTranslator(), settings=s, cache=cache, listener=LogListener())
+    pipe.run()
+    assert not any("wirkt bereits überwiegend" in m for m in logs)

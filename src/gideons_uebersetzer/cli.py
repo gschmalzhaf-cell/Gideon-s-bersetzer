@@ -11,6 +11,7 @@ Beispiele:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 from pathlib import Path
@@ -19,6 +20,11 @@ from . import model_manager, pdf_reader, settings as settings_mod
 from .cache import TranslationCache
 from .pipeline import CancelledError, PipelineListener, ProgressInfo, TranslationPipeline
 from .translator_base import load_glossary
+
+
+def _resolve_api_key(cli_key: str | None, settings) -> str:
+    """API-Schlüssel in Priorität: CLI-Flag > settings.json > MISTRAL_API_KEY-Umgebungsvariable."""
+    return (cli_key or settings.api_key or os.environ.get("MISTRAL_API_KEY", "")).strip()
 
 
 def _fmt_duration(seconds: float) -> str:
@@ -125,7 +131,7 @@ def _build_translator(args, settings):
             return None
         from .translator_api import ApiError, ApiTranslator
 
-        key = args.api_key or settings.api_key
+        key = _resolve_api_key(args.api_key, settings)
         try:
             return ApiTranslator(key, args.api_model or settings.api_model, settings.api_endpoint, settings.temperature), "api"
         except ApiError as exc:
@@ -220,7 +226,7 @@ def _cmd_uebersetzen(args) -> int:
                     ocr=ocr,
                     progress_cb=_extract_progress,
                     ocr_backend=ocr_backend,
-                    api_key=args.api_key or settings.api_key,
+                    api_key=_resolve_api_key(args.api_key, settings),
                 )
             except pdf_reader.PdfError as exc:
                 print(f"Fehler: {exc}")
@@ -242,12 +248,20 @@ def _cmd_uebersetzen(args) -> int:
                 translator, tool = built
 
             cache = TranslationCache.load(doc_path)
-            if cache is not None and not args.no_resume and not args.retry_failed:
-                answer = input(f"Es existiert ein Zwischenspeicher für {doc_path.name}. Übersetzung fortsetzen? [J/n] ")
-                if answer.strip().lower() not in ("", "j", "ja", "y", "yes"):
-                    cache = None
+            if cache is not None and args.no_resume:
+                cache = None
+            elif cache is not None and not args.retry_failed:
+                if sys.stdin is not None and hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
+                    try:
+                        answer = input(f"Es existiert ein Zwischenspeicher für {doc_path.name}. Übersetzung fortsetzen? [J/n] ")
+                    except EOFError:
+                        answer = ""
+                    if answer.strip().lower() not in ("", "j", "ja", "y", "yes"):
+                        cache = None
+                else:
+                    print(f"Zwischenspeicher für {doc_path.name} gefunden – wird im nicht-interaktiven Modus automatisch fortgesetzt.")
             if cache is None:
-                cache = TranslationCache(doc_path, TranslationCache.cache_file_for(doc_path), tool=tool)
+                cache = TranslationCache(doc_path, TranslationCache.cache_file_for(doc_path), tool=tool, target_lang=settings.target_lang)
 
             cover = None
             if not args.no_cover and doc_path.suffix.lower() == ".pdf":
@@ -266,7 +280,7 @@ def _cmd_uebersetzen(args) -> int:
             )
             try:
                 result = pipeline.run()
-            except CancelledError:
+            except (CancelledError, KeyboardInterrupt):
                 print("\nÜbersetzung abgebrochen. Zwischenspeicher wurde gesichert – Fortsetzen später möglich.")
                 cancelled = True
                 break
@@ -292,6 +306,9 @@ def _cmd_uebersetzen(args) -> int:
                 print(f"  FEHLER: {e}")
             if stored_entries is not None:
                 queue_store.mark_status(stored_entries, doc_path, queue_store.STATUS_DONE)
+    except KeyboardInterrupt:
+        print("\nÜbersetzung abgebrochen. Zwischenspeicher wurde gesichert – Fortsetzen später möglich.")
+        cancelled = True
     finally:
         if stored_entries is not None:
             queue_store.save_queue(stored_entries)
@@ -327,6 +344,7 @@ def _cmd_update(args) -> int:
             dest_dir,
             asset_name=rel["asset_name"],
             progress_cb=lambda d, t, s: print(f"\r  {d}/{t} Bytes", end="", flush=True),
+            expected_sha256=rel.get("asset_digest", ""),
         )
     except updater.UpdateError as exc:
         print(f"\nFehler: {exc}")
@@ -401,13 +419,23 @@ def _cmd_rebuild(args) -> int:
 
     settings = settings_mod.load_settings()
     doc_path = Path(args.dokument)
+    if not doc_path.is_file():
+        print(f"Fehler: Datei nicht gefunden: {doc_path}")
+        return 1
     cache = TranslationCache.load(doc_path)
     if cache is None:
         print(f"Kein Zwischenspeicher für {doc_path.name} gefunden – nichts zum Neu-Bauen.")
         return 2
-    book = document_reader.read_book(doc_path, ocr=settings.ocr_enabled,
-                                     ocr_backend=settings.effective_ocr_backend(settings.tool, settings.online_enabled),
-                                     api_key=settings.api_key)
+    try:
+        book = document_reader.read_book(
+            doc_path,
+            ocr=settings.ocr_enabled,
+            ocr_backend=settings.effective_ocr_backend(settings.tool, settings.online_enabled),
+            api_key=_resolve_api_key(None, settings),
+        )
+    except pdf_reader.PdfError as exc:
+        print(f"Fehler: {exc}")
+        return 1
     out = rebuild_epub_from_cache(book, settings, cache)
     chk = epub_check.check_epub(out)
     print(f"EPUB neu erzeugt: {out}")
@@ -420,7 +448,7 @@ def _cmd_verbindung(args) -> int:
     from .translator_api import check_connection
 
     settings = settings_mod.load_settings()
-    key = args.api_key or settings.api_key
+    key = _resolve_api_key(args.api_key, settings)
     model = args.api_model or settings.api_model
     endpoint = args.endpoint or settings.api_endpoint
     print(f"Teste Verbindung: {endpoint} (Modell: {model}) …")

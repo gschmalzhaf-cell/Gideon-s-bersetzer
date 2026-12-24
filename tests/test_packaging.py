@@ -168,3 +168,32 @@ def test_requirements_pin_llama_cpp_avx2_safe():
     line = next(l for l in req.splitlines() if l.startswith("llama-cpp-python"))
     # ab 0.3.36 AVX-512-Wheels -> 0xC000001D auf CPUs ohne AVX-512; deshalb <0.3.36
     assert "<0.3.36" in line and ">=0.3.30" in line
+
+
+def test_gui_assets_exist_and_bundled_in_both_specs(tmp_path):
+    import importlib.util
+
+    assets_dir = ROOT / "src" / "gideons_uebersetzer" / "assets"
+    required = ("app_icon_256.png", "app_icon_64.png", "empty_queue.png", "wizard_hero.png")
+    for name in required:
+        p = assets_dir / name
+        assert p.is_file() and p.stat().st_size > 1000
+        assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    banner_art = ROOT / "packaging" / "wizard_banner_art.png"
+    assert banner_art.is_file() and banner_art.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    for spec_name in ("gideons_uebersetzer.spec", "gideons_uebersetzer_posix.spec"):
+        spec_text = (ROOT / "packaging" / spec_name).read_text(encoding="utf-8")
+        assert "ASSETS_DIR" in spec_text and '"assets"' in spec_text
+
+    spec = importlib.util.spec_from_file_location("check_bundle_assets", ROOT / "packaging" / "check_bundle.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert len(mod.missing_gui_assets(str(tmp_path))) == len(required)
+    bundled = tmp_path / "_internal" / "gideons_uebersetzer" / "assets"
+    bundled.mkdir(parents=True)
+    for name in required:
+        (bundled / name).write_bytes(b"\x89PNG\r\n\x1a\n")
+    assert mod.missing_gui_assets(str(tmp_path)) == []
+

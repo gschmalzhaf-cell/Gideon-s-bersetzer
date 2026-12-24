@@ -102,3 +102,16 @@ def test_auto_continue_queue_default_off_and_loaded(tmp_path):
     path = tmp_path / "s.json"
     path.write_text('{"auto_continue_queue": true}', encoding="utf-8")
     assert settings.load_settings(path).auto_continue_queue is True
+
+
+def test_keep_cache_default_and_posix_permissions(tmp_path):
+    import os
+    import stat
+
+    s = settings.Settings(api_key="secret-key")
+    assert s.keep_cache_after_success is True
+    out = settings.save_settings(s, tmp_path / "settings.json")
+    assert settings.load_settings(out).keep_cache_after_success is True
+    if os.name != "nt":
+        mode = stat.S_IMODE(out.stat().st_mode)
+        assert mode == 0o600

@@ -252,3 +252,213 @@ def test_settings_dialog_api_test_disabled_in_offline_mode(qapp):
     dlg.close()
     dlg.deleteLater()
     qapp.processEvents()
+
+
+def test_main_window_vocab_button_and_on_finished(qapp, tmp_path, monkeypatch):
+    """Regression: btn_vocab existiert und _on_finished crasht nicht mehr mit AttributeError."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from gideons_uebersetzer import queue_store
+
+    monkeypatch.setattr("gideons_uebersetzer.settings.default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(queue_store, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+
+    win = MainWindow(Settings(output_dir=str(tmp_path)))
+    assert hasattr(win, "btn_vocab")
+    assert not win.btn_vocab.isEnabled()
+
+    class FakeResult:
+        pages = 12
+        words = 3400
+        chunks_done = 3
+        chunks_failed = 0
+        chunks_total = 3
+        duration_seconds = 45
+        chars_sent = 0
+        output_path = tmp_path / "a (deutsch).epub"
+        vocab_rows = [{"term": "hearth", "translation": "Herd", "context": "by the hearth", "chapter": "1"}]
+
+    class FakeResult2(FakeResult):
+        output_path = tmp_path / "b (deutsch).epub"
+
+    results = [
+        {"path": tmp_path / "a.pdf", "ok": True, "result": FakeResult(), "error": None},
+        {"path": tmp_path / "b.pdf", "ok": True, "result": FakeResult2(), "error": None},
+    ]
+    win._on_finished(results)
+    assert win.btn_vocab.isEnabled()
+    assert len(win._last_vocab_rows) == 1
+    win.close()
+    win.deleteLater()
+    qapp.processEvents()
+
+
+def test_main_window_empty_state_dropzone_stack_switches(qapp, tmp_path, monkeypatch):
+    from gideons_uebersetzer import queue_store
+
+    monkeypatch.setattr("gideons_uebersetzer.settings.default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(queue_store, "app_data_dir", lambda: tmp_path)
+
+    win = MainWindow(Settings(output_dir=str(tmp_path)))
+    assert win.queue_stack.currentIndex() == 0  # illustrierte Dropzone sichtbar
+    win.list_files.addItem(str(tmp_path / "book.epub"))
+    assert win.queue_stack.currentIndex() == 1  # Liste sichtbar
+    win._clear_files()
+    assert win.queue_stack.currentIndex() == 0  # zurück zur Dropzone
+    win.close()
+    win.deleteLater()
+    qapp.processEvents()
+
+
+def test_settings_dialog_preset_switch_and_tts_controls(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("gideons_uebersetzer.settings.default_settings_path", lambda: tmp_path / "settings.json")
+    s = Settings(tts=True, tts_voice="de_DE-thorsten-medium", tts_speed=1.15)
+    dlg = SettingsDialog(s)
+    assert dlg.tabs.count() == 3
+    assert dlg.txt_model.text() == ""  # nicht hart mit altem Pfad vorbelegt
+    assert dlg.txt_tts_voice.text() == "de_DE-thorsten-medium"
+    assert dlg.spin_tts_speed.value() == pytest.approx(1.15)
+    assert dlg.txt_tts_voice.isEnabled()
+
+    # Preset wechseln -> effektiver Modellpfad spiegelt neues Preset wider
+    dlg.cmb_model.setCurrentIndex(1)
+    assert "translategemma-12b" in dlg._effective_model_path().name.lower()
+
+    dlg.chk_tts.setChecked(False)
+    assert not dlg.txt_tts_voice.isEnabled()
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+
+def test_wizard_progress_handles_large_64bit_models(qapp):
+    """Regression: Modelle > 2,14 GB dürfen keinen 32-Bit-Qt-Überlauf auslösen."""
+    wiz = FirstStartWizard(Settings())
+    total_68gb = 6_800_000_000
+    done_half = 3_400_000_000
+    wiz.model_page._on_progress(done_half, total_68gb, 25_000_000.0)
+    assert wiz.model_page.progress.maximum() == 1000
+    assert wiz.model_page.progress.value() == 500
+    wiz.close()
+    wiz.deleteLater()
+    qapp.processEvents()
+
+
+def test_postedit_dialog_builds_with_cache(qapp, tmp_path, monkeypatch):
+    """Regression: PostEditDialog nutzt cache.done_count (Property), nicht done_count()."""
+    from gideons_uebersetzer import document_reader
+    from gideons_uebersetzer.cache import STATUS_DONE, TranslationCache
+    from gideons_uebersetzer.pdf_reader import Chapter, Paragraph, PdfBook
+    from gideons_uebersetzer.postedit import PostEditDialog
+
+    doc = tmp_path / "novel.pdf"
+    doc.write_bytes(b"%PDF-1.4\n")
+    cache_file = tmp_path / "cache.json"
+    c = TranslationCache(doc, cache_file)
+    c.record(0, "Hello world.", "Hallo Welt.", STATUS_DONE)
+    c.save()
+
+    fake_book = PdfBook(
+        path=doc,
+        title="Novel",
+        author="Author",
+        chapters=[Chapter(title="Chapter 1", paragraphs=[Paragraph(text="Hello world.", page=1)])],
+        page_count=1,
+    )
+    monkeypatch.setattr(TranslationCache, "load", classmethod(lambda cls, p: c))
+    monkeypatch.setattr(document_reader, "read_book", lambda *a, **k: fake_book)
+
+    dlg = PostEditDialog(doc, Settings(output_dir=str(tmp_path)))
+    assert dlg.lst_chunks.count() == 1
+    assert "1 übersetzt" in dlg.lbl_info.text()
+    assert dlg.txt_translation.toPlainText() == "Hallo Welt."
+    dlg.txt_translation.setPlainText("Hallo schöne Welt.")
+    assert "Ungespeichert" in dlg.lbl_dirty.text()
+    dlg._save_current()
+    assert "Gespeichert" in dlg.lbl_dirty.text()
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+
+def test_nano_banana_assets_load_in_qt(qapp):
+    from gideons_uebersetzer import theme
+
+    icon = theme.create_app_icon("seasonal")
+    assert not icon.isNull()
+    for name in ("app_icon_256.png", "app_icon_64.png", "empty_queue.png", "wizard_hero.png"):
+        pm = theme.load_pixmap(name)
+        assert pm is not None and not pm.isNull(), f"Pixmap konnte nicht geladen werden: {name}"
+
+
+def test_update_worker_forwards_expected_sha256(qapp, tmp_path, monkeypatch):
+    """Regression: GUI-Update reicht asset_digest als expected_sha256 an updater.download_installer durch."""
+    from gideons_uebersetzer import updater
+    from gideons_uebersetzer.main_window import _UpdateWorker
+
+    captured = {}
+
+    def fake_download(url, dest_dir, asset_name=None, progress_cb=None, cancel_event=None, expected_sha256=""):
+        captured["expected_sha256"] = expected_sha256
+        out = tmp_path / (asset_name or "setup.exe")
+        out.write_bytes(b"ok")
+        return out
+
+    monkeypatch.setattr(updater, "download_installer", fake_download)
+    release = {
+        "version": "1.9.0",
+        "asset_url": "https://example.invalid/setup.exe",
+        "asset_name": "setup.exe",
+        "asset_digest": "sha256:deadbeef",
+    }
+    done_paths = []
+    worker = _UpdateWorker(release, tmp_path)
+    worker.finished.connect(done_paths.append)
+    worker.run()
+    assert captured["expected_sha256"] == "sha256:deadbeef"
+    assert len(done_paths) == 1
+
+
+def test_postedit_dialog_uses_effective_chunk_size_for_translategemma(qapp, tmp_path, monkeypatch):
+    """Regression: PostEditDialog nutzt _effective_chunk_size (750-Wörter-Deckel bei TranslateGemma)."""
+    from gideons_uebersetzer import document_reader
+    from gideons_uebersetzer.cache import STATUS_DONE, TranslationCache
+    from gideons_uebersetzer.pdf_reader import Chapter, Paragraph, PdfBook
+    from gideons_uebersetzer.postedit import PostEditDialog
+
+    doc = tmp_path / "long.pdf"
+    doc.write_bytes(b"%PDF-1.4\n")
+    cache_file = tmp_path / "cache.json"
+    c = TranslationCache(doc, cache_file)
+    c.record(0, "p1", "u1", STATUS_DONE)
+    c.save()
+
+    # Zwei Absätze à 500 Wörter = 1000 Wörter: bei chunk_size=1500 wäre es 1 Chunk,
+    # bei TranslateGemma (Deckel 750) sind es exakt 2 Chunks!
+    para1 = "word " * 500
+    para2 = "text " * 500
+    fake_book = PdfBook(
+        path=doc,
+        title="Long",
+        author="Author",
+        chapters=[Chapter(title="Ch 1", paragraphs=[Paragraph(text=para1, page=1), Paragraph(text=para2, page=2)])],
+        page_count=2,
+    )
+    monkeypatch.setattr(TranslationCache, "load", classmethod(lambda cls, p: c))
+    monkeypatch.setattr(document_reader, "read_book", lambda *a, **k: fake_book)
+
+    tg_settings = Settings(
+        output_dir=str(tmp_path),
+        chunk_size=1500,
+        hf_repo="mradermacher/translategemma-12b-it-GGUF",
+        hf_filename="translategemma-12b-it.Q4_K_M.gguf",
+        model_path=str(tmp_path / "translategemma-12b-it.Q4_K_M.gguf"),
+    )
+    dlg = PostEditDialog(doc, tg_settings)
+    assert dlg.lst_chunks.count() == 2
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+

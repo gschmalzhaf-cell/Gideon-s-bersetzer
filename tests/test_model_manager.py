@@ -95,3 +95,40 @@ def test_delete_model_frees_space(tmp_path):
 def test_format_bytes():
     assert model_manager.format_bytes(2048) == "2.0 KiB"
     assert "GiB" in model_manager.format_bytes(4.4 * 1024**3)
+
+
+def test_download_http_200_truncates_existing_part_and_uses_version_ua(monkeypatch, tmp_path):
+    from gideons_uebersetzer import __version__
+
+    data = b"a" * 3000
+    part = tmp_path / "m.gguf.part"
+    part.write_bytes(b"stale" * 200)
+    calls = _patch(monkeypatch, len(data), data, support_range=False)
+    dest = model_manager.download_model("repo", "m.gguf", tmp_path, resume=False)
+    assert dest.read_bytes() == data  # kein doppeltes Anhängen an alte .part-Datei
+    assert calls[0]["User-Agent"] == f"Gideons-Uebersetzer/{__version__}"
+
+
+def test_download_discards_oversized_part(monkeypatch, tmp_path):
+    data = b"b" * 2000
+    part = tmp_path / "m.gguf.part"
+    part.write_bytes(b"x" * 9999)  # größer als total -> korrupt
+    _patch(monkeypatch, len(data), data)
+    dest = model_manager.download_model("repo", "m.gguf", tmp_path, resume=True)
+    assert dest.read_bytes() == data
+
+
+def test_download_resume_checks_remaining_space_not_total(monkeypatch, tmp_path):
+    total = 10 * 1024**3  # 10 GiB
+    already = total - 1024  # nur noch 1 KiB übrig
+    part = tmp_path / "m.gguf.part"
+    # Dateigröße via Fake-stat simulieren wäre umständlich -> kleinere echte Zahlen testen
+    total = 2 * 1024 * 1024  # 2 MiB
+    already = total - 100
+    part.write_bytes(b"q" * already)
+    data = b"q" * already + b"r" * 100
+    _patch(monkeypatch, total, data)
+    # 512 MiB + 1 MiB frei: reicht für remaining (100 B + 512 MiB), aber wäre < total + 512 MiB
+    monkeypatch.setattr(model_manager, "free_space_bytes", lambda p: 512 * 1024 * 1024 + 1024 * 1024)
+    dest = model_manager.download_model("repo", "m.gguf", tmp_path, resume=True)
+    assert dest.read_bytes() == data

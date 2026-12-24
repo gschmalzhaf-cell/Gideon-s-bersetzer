@@ -19,6 +19,13 @@ def main() -> int:
         print(f"Gideon's Übersetzer {__version__}")
         return 0
 
+    if "--probe-llama" in sys.argv:
+        try:
+            import llama_cpp  # noqa: F401
+        except Exception:
+            return 1
+        return 0
+
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication, QMessageBox
 

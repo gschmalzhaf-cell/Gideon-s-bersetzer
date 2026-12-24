@@ -249,7 +249,10 @@ def test_pipeline_retry_failed_only(tmp_path, sample_pdf):
     assert res2.chunks_done == res2.chunks_total
     # Nur 1 fehlgeschlagener Chunk + ggf. 1 Kapitelüberschriften-Aufruf
     assert len(calls) <= 2
-    assert not cache_file.exists()  # jetzt komplett -> Cache wird geleert
+    # Cache bleibt standardmäßig für Post-Editing erhalten, jetzt ohne fehlgeschlagene Abschnitte
+    assert cache_file.is_file()
+    loaded2 = TranslationCache.load(sample_pdf, base_dir=tmp_path)
+    assert loaded2 is not None and loaded2.failed_count == 0 and loaded2.done_count == res2.chunks_total
 
 
 def test_quality_check_no_false_positive_on_german_an_in_was_short_chunks():

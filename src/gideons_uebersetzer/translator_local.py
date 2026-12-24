@@ -12,20 +12,33 @@ from typing import Callable
 from .translator_base import CancelledError, content_to_str
 
 
+_LLAMA_LOADABLE_CACHE: dict[tuple, bool] = {}
+
+
 def llama_loadable() -> bool:
     """Prüft per Subprozess, ob `import llama_cpp` im aktuellen Prozess sicher ist.
 
     Ein illegales CPU-Instruktions-Event (z. B. AVX-512-Wheel auf CPU ohne AVX-512,
     0xC000001D / SIGILL) beendet den Prozess hart und ist in-process NICHT fangbar –
-    daher die Probe in einem eigenen Python-Prozess.
+    daher die Probe in einem eigenen Subprozess. Im PyInstaller-Bundle ist
+    `sys.executable` die App-EXE selbst; dort nutzt die Probe `--probe-llama`
+    statt `-c`, damit keine zweite GUI-Instanz gestartet wird.
     """
+    is_frozen = bool(getattr(sys, "frozen", False))
+    cache_key = (subprocess.run, sys.executable, is_frozen)
+    if cache_key in _LLAMA_LOADABLE_CACHE:
+        return _LLAMA_LOADABLE_CACHE[cache_key]
+    cmd = [sys.executable, "--probe-llama"] if is_frozen else [sys.executable, "-c", "import llama_cpp"]
+    kwargs: dict = {"capture_output": True, "timeout": 120}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        proc = subprocess.run(
-            [sys.executable, "-c", "import llama_cpp"], capture_output=True, timeout=120
-        )
-        return proc.returncode == 0
+        proc = subprocess.run(cmd, **kwargs)
+        ok = proc.returncode == 0
     except Exception:
-        return False
+        ok = False
+    _LLAMA_LOADABLE_CACHE[cache_key] = ok
+    return ok
 
 
 def cuda_available() -> bool:
@@ -121,6 +134,13 @@ class LocalTranslator:
         return self.translate_stream(messages, temperature, on_token=None, cancel_event=cancel_event)
 
     def close(self) -> None:
+        llm = getattr(self, "llm", None)
+        if llm is not None:
+            try:
+                if hasattr(llm, "close"):
+                    llm.close()
+            except Exception:
+                pass
         try:
             del self.llm
         except Exception:

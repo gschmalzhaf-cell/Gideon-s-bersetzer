@@ -51,3 +51,36 @@ def test_report_contains_epub_section(tmp_path, monkeypatch, sample_pdf):
     md = report.build_report(s)
     assert "## Letztes EPUB (Strukturprüfung)" in md
     assert "OK" in md
+
+
+def test_check_nested_opf_posix_paths(tmp_path):
+    """Nested OPF (z. B. OPS/sub/content.opf) muss auch auf Windows per POSIX-Pfad aufgelöst werden."""
+    nested = tmp_path / "nested.epub"
+    container = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="OPS/sub/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
+        "</container>"
+    )
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>de</dc:language></metadata>'
+        '<manifest>'
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+        '<item id="c0" href="text/ch0.xhtml" media-type="application/xhtml+xml"/>'
+        "</manifest>"
+        '<spine><itemref idref="c0"/></spine>'
+        "</package>"
+    )
+    xhtml = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>Hallo</p></body></html>'
+    ncx = '<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"/>'
+    with zipfile.ZipFile(nested, "w") as zf:
+        zf.writestr("META-INF/container.xml", container)
+        zf.writestr("OPS/sub/content.opf", opf)
+        zf.writestr("OPS/sub/nav.xhtml", xhtml)
+        zf.writestr("OPS/sub/toc.ncx", ncx)
+        zf.writestr("OPS/sub/text/ch0.xhtml", xhtml)
+    res = epub_check.check_epub(nested, run_epubcheck=False)
+    assert res.ok, res.errors

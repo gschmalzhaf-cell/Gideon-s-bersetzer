@@ -56,6 +56,8 @@ def test_epub_reopens_with_ebooklib(tmp_path, sample_pdf):
     items = list(loaded.get_items())
     html_items = [i for i in items if i.get_type() == 9]
     assert len(html_items) >= len(book.chapters) + 1  # Kapitel + Titelseite
+    spine_ids = [sid for sid, _linear in loaded.spine]
+    assert "titlepage" in spine_ids
 
 
 def test_failed_chunk_inserts_note(tmp_path, sample_pdf):

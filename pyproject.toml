@@ -1,7 +1,7 @@
 [project]
 name = "gideons-uebersetzer"
-version = "1.7.0"
-description = "Fremdsprachige Bücher (PDF, EPUB, DOCX) lokal ins Deutsche übersetzen und als EPUB für den Tolino ausgeben"
+version = "1.8.0"
+description = "Bücher und Dokumente (PDF, EPUB, DOCX) lokal übersetzen und als EPUB für den Tolino ausgeben"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]

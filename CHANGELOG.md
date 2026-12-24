@@ -26,6 +26,31 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.8.0 – 2026-12-24
+
+### Neu
+- **„Cozy Literary Atelier“-Design & neue Visual-Assets (`theme.py`, `main_window.py`, `wizard.py`, `packaging/`):** Neues Buch-Wappen-Emblem (`app_icon_256.png`/`app_icon_64.png`, Multi-Size-`.ico` sowie neu gestaltetes Windows-Installer-Banner), illustrierte Drag-&-Drop-Zone bei leerer Warteschlange (`empty_queue.png`), Hero-Banner im Erststart-Assistenten (`wizard_hero.png`), Brand-Header mit Versions- und Sprachpaar-/Stil-Chip, Serifen-Leseschrift für die Live-Textprobe, Monospace-Protokoll sowie 2×2-Kennzahlen-Karten im Abschluss-Dialog. Alle 6 Farbpaletten wurden um semantische Statusfarben, veredelte Scrollbars und kontrastreichere Karten erweitert.
+- **Warteschlange per Drag & Drop sortieren & sicher schließen (`main_window.py`):** Dokumente in der Liste lassen sich direkt per Ziehen umsortieren; beim Schließen des Fensters während einer laufenden Übersetzung fragt die App nach Bestätigung, bricht sauber ab und sichert den Zwischenspeicher.
+- **Hörbuch-Stimme & Lesetempo in den Einstellungen + Piper-TTS 1.9+ (`main_window.py`, `tts.py`):** Stimme (`tts_voice`) und Tempo (`tts_speed`) sind direkt im Reiter „Qualität & OCR“ konfigurierbar. `tts.py` unterstützt `piper_tts` (Piper >= 1.9.0 inkl. Satzpausen) mit Fallback auf älteres `piper`, respektiert Abbruch (`cancel_event`) und übernimmt übersetzte Kapitelüberschriften.
+- **Nachbearbeitung nach erfolgreicher Übersetzung (`pipeline.py`, `cache.py`, `settings.py`):** Der Zwischenspeicher bleibt nach erfolgreichem Export standardmäßig erhalten (`keep_cache_after_success`, inkl. Zielsprache, übersetzter Kapitelüberschriften und Zusammenfassungen). „Nachbearbeiten …“ und CLI `rebuild` funktionieren dadurch auch für fertig übersetzte Bücher und erhalten Cover, Kapitelüberschriften und Zusammenfassungen.
+- **Mistral-API-Resilienz & OCR 4.1 (`translator_api.py`, `mistral_ocr.py`, `cli.py`):** Exponential-Backoff mit Jitter und `Retry-After`-Auswertung (bis 3 Versuche, sofort abbrechbar) bei HTTP 429/5xx und transienten Verbindungsfehlern; Mistral OCR 4.1 entfernt Kopf- und Fußzeilen serverseitig (`extract_header`/`extract_footer`, `include_image_base64=False`). Die CLI nutzt zusätzlich `MISTRAL_API_KEY` als Umgebungsvariablen-Fallback.
+
+### Geändert
+- **Abhängigkeiten auf Stand 2026-12-24 aktualisiert (`requirements.txt`):** `PySide6 >= 6.12.1`, `PyMuPDF >= 2.2,<3` (behebt CVE-2026-82035 und Lazy-Layout-Overhead #5196), `requests >= 2.34.2`, `rapidocr-onnxruntime >= 1.4.4`; `llama-cpp-python >= 0.3.30,<0.3.36` bleibt bewusst gepinnt (AVX-512-SIGILL-Schutz).
+- **Mehrsprachige Texte in GUI, Assistent & Installer (`main_window.py`, `wizard.py`, `packaging/`):** Veraltete Hinweise auf „Englisch → Deutsch“ bzw. „PDF“ wurden überall auf alle unterstützten Sprachen (DE/EN/FR/ES/IT) und Formate (PDF, EPUB, DOCX) aktualisiert.
+- **Nicht-blockierende Hintergrundaktionen (`main_window.py`, `postedit.py`):** Update-Prüfung und KI-Begriffsrecherche (inkl. TranslateGemma-Kompatibilität ohne `system`-Rolle) laufen in eigenen `QThread`-Workern, sodass die Oberfläche flüssig bleibt.
+- **Sicherheit, Integrität & Plattform-Unterstützung (`settings.py`, `cache.py`, `queue_store.py`, `updater.py`, `model_manager.py`):** `settings.json` erhält auf POSIX-Systemen Dateirechte `0600` (Schutz des API-Schlüssels); atomares Speichern über eindeutige Temp-Dateien; SHA-256-Prüfung beim Update-Download (falls von GitHub bereitgestellt) und `open` unter macOS; dynamischer `User-Agent` mit App-Version.
+- **Modell- & Format-Feinschliff (`pipeline.py`, `translator_base.py`, `translator_local.py`, `document_reader.py`):** TranslateGemma-2K-Kontextschutz (effektive Abschnittsgröße max. 750 Wörter), `<think>…</think>`-Bereinigung für Reasoning-Modelle, begrenzter Kontext-Speicher, deterministische Ressourcen-Freigabe (`llm.close()`), Erkennung deutscher Word-Überschriftenstile (`Überschrift`, `Titel`) beim DOCX-Import.
+
+### Behoben
+- **Absturz nach jeder abgeschlossenen GUI-Übersetzung (`main_window.py`):** Der Button „Vokabeln exportieren …“ (`btn_vocab`) wurde bisher nicht erzeugt und löste in `_on_finished()` einen `AttributeError` aus – jetzt sauber in Schritt 3 angelegt und verdrahtet.
+- **Absturz im Nachbearbeiten-Dialog (`postedit.py`):** `cache.done_count` wurde fälschlich als Methode statt Property aufgerufen (`TypeError`); zudem wird die OCR-Einstellung beim Öffnen von Scan-PDFs respektiert.
+- **Hänger/Doppelstart der gebündelten EXE auf CPU-Rechnern (`app.py`, `translator_local.py`):** `llama_loadable()` startete im PyInstaller-Bundle die eigene EXE mit `-c` (öffnete ein zweites Fenster bis zum 120-s-Timeout); gelöst über `--probe-llama` vor den Qt-Imports und `CREATE_NO_WINDOW` unter Windows.
+- **32-Bit-Überlauf bei großen Modell-Downloads (`main_window.py`, `wizard.py`):** Fortschrittsbalken skalieren nun 64-Bit-sicher (0–1000 Promille) für GGUF-Dateien über 2,14 GB.
+- **Preset-Wechsel in den Einstellungen (`main_window.py`):** Ein vorbelegter Modellpfad überschreibt gewählte Modell-Presets nicht mehr; ein dynamischer Platzhalter zeigt das aktive Preset live an.
+- **Download-Korruption & Piper-Stimmenpfad (`model_manager.py`, `updater.py`, `tts.py`):** Kein Doppel-Anhängen mehr bei HTTP 200 (korrekter `wb`/`ab`-Modus), Ablehnung unvollständiger Update-Downloads, Korrektur von übergroßen `.part`-Dateien und Speicherprüfung auf verbleibende Bytes; `tts.ensure_voice()` verwendet nun den tatsächlichen Hugging-Face-Downloadpfad statt nicht existierender flacher Dateipfade.
+- **SSE-Umlaute, EPUB-Import/Spine & Pipeline-Abbruch (`translator_api.py`, `document_reader.py`, `epub_builder.py`, `epub_check.py`, `pipeline.py`, `cli.py`):** Explizites UTF-8 für Mistral-SSE-Streams (verhindert Umlaut-Mojibake), `<head>`/`<title>` werden beim EPUB-Import nicht mehr als Absatz extrahiert, `titlepage.xhtml` ist im EPUB-Spine enthalten, `epub_check` nutzt POSIX-Pfade für ZIP-Einträge auf Windows, Sprachwarnung prüft gegen die Zielsprache statt fest Deutsch, Abbruch in Zusammenfassungen und per `Strg+C` in der CLI (Exitcode 130) funktioniert sauber.
+
 ## v1.7.0 – 2026-11-29
 
 ### Neu

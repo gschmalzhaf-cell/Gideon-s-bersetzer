@@ -58,3 +58,27 @@ def test_settings_theme_default_and_normalization(tmp_path):
     assert load_settings(p).theme == "dark"
     p.write_text(json.dumps({}), encoding="utf-8")
     assert load_settings(p).theme == "seasonal"
+
+
+def test_all_palettes_resolve_placeholders_cleanly():
+    for mode in ("autumn", "winter", "spring", "summer", "light", "dark"):
+        css = theme.stylesheet_for(mode)
+        assert "__" not in css, f"Unersetzter Platzhalter im Modus {mode}"
+        assert "#dropZoneCard" in css and "#brandHeader" in css
+
+
+def test_asset_path_source_and_frozen(tmp_path, monkeypatch):
+    for name in ("app_icon_256.png", "app_icon_64.png", "empty_queue.png", "wizard_hero.png"):
+        p = theme.asset_path(name)
+        assert p.is_file(), f"Asset fehlt: {p}"
+        assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # PyInstaller _MEIPASS-Auflösung simulieren
+    fake_assets = tmp_path / "gideons_uebersetzer" / "assets"
+    fake_assets.mkdir(parents=True)
+    fake_icon = fake_assets / "app_icon_256.png"
+    fake_icon.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    monkeypatch.setattr(theme.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(theme.sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert theme.asset_path("app_icon_256.png") == fake_icon
+

@@ -1,18 +1,18 @@
 # Laufzeit-Abhängigkeiten von Gideon's Übersetzer (Python 3.12)
-# Mindestversionen ab v1.3.0 auf Stand 2026-11-28 angehoben und gegen die jeweils
-# neueste Version geprüft (Details siehe CHANGELOG v1.3.0).
-PySide6>=6.12          # GUI (Qt 6; neueste 6.12.x)
-PyMuPDF>=1.26,<3       # PDF-Textextraktion (2.x geprüft: get_text("dict"), get_pixmap/Matrix, tobytes("png") unverändert)
+# Mindestversionen ab v1.8.0 auf Stand 2026-12-24 angehoben und gegen die jeweils
+# neueste Version geprüft (Details siehe CHANGELOG v1.8.0).
+PySide6>=6.12.1        # GUI (Qt 6; aktuell 6.12.1)
+PyMuPDF>=2.2,<3        # PDF-Textextraktion (ab 2.1 Lazy-Layout-Fix #5196, ab 2.2 Fix für CVE-2026-82035; aktuell 2.3)
 ebooklib>=0.21         # EPUB-Ausgabe und EPUB-Eingabe (ab 0.21: Python >= 3.10, Typannotationen)
 python-docx>=1.2.0     # DOCX-Eingabe
-requests>=2.34         # Mistral-API (Notnagel) und Modell-Download
-huggingface_hub>=2.5   # Modell-Download von Hugging Face (hf_hub_url/get_hf_file_metadata weiterhin vorhanden)
-# Offline-Übersetzung (GGUF). WICHTIG: <0.3.36 pinnen – ab 0.3.36 dispatchen die Wheels
+requests>=2.34.2       # Mistral-API (Notnagel) und Modell-Download (aktuell 2.34.2)
+huggingface_hub>=2.5   # Modell-Download von Hugging Face (aktuell 2.8.0; hf_hub_url/get_hf_file_metadata/hf_hub_download verifiziert)
+# Offline-Übersetzung (GGUF). WICHTIG: <0.3.36 pinnen – ab 0.3.36 (inkl. 0.3.38) dispatchen die Wheels
 # AVX-512-Varianten (ggml-cpu-sapphirerapids), die auf CPUs ohne echtes AVX-512 hart crashen
 # (0xC000001D / SIGILL, z. B. Azure-/GitHub-Runner mit hypervisor-seitig maskiertem AVX-512
 # seit Nov 2026). 0.3.30–0.3.35 bleiben bei AVX2 und laufen überall.
 llama-cpp-python>=0.3.30,<0.3.36 # create_chat_completion-Streaming in 0.3.x verifiziert
-rapidocr-onnxruntime>=1.4 # OCR für gescannte PDFs (ONNX-Modelle im Paket, lokal; zieht onnxruntime + opencv-python)
+rapidocr-onnxruntime>=1.4.4 # OCR für gescannte PDFs (ONNX-Modelle im Paket, lokal; zieht onnxruntime + opencv-python)
 # Hinweis Linux-Entwicklung ohne Display: statt opencv-python -> opencv-python-headless installieren
 
 # Hinweis Windows/CUDA (nur lokale Entwicklung): Für GPU-Beschleunigung statt des

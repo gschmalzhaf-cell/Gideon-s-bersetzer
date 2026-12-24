@@ -330,11 +330,13 @@ def sanitize_translation(text: str) -> str:
     """Entfernt typische Artefakte aus der Modell-Antwort, bevor sie geprueft wird.
 
     Kleine Modelle (z. B. 7B) echoen gelegentlich Prompt-Bestandteile: Code-Fences,
-    eine fuehrende Zeile wie "Translation:", Anfuehrungszeichen um den ganzen Text
-    oder Chat-Template-Reste. Diese werden hier abgeschnitten; der eigentliche
-    Uebersetzungstext bleibt unveraendert.
+    eine fuehrende Zeile wie "Translation:", Anfuehrungszeichen um den ganzen Text,
+    Reasoning-Blöcke (<think>...</think>) oder Chat-Template-Reste. Diese werden hier
+    abgeschnitten; der eigentliche Uebersetzungstext bleibt unveraendert.
     """
     out = text.strip()
+    # Reasoning-Blöcke (<think>...</think>) von Denk-Modellen (z. B. Qwen3, Magistral) entfernen
+    out = re.sub(r"<think>.*?</think>", "", out, flags=re.DOTALL | re.IGNORECASE).strip()
     # Code-Fences (``` ... ```) um den gesamten Text entfernen
     fence = re.match(r"^```[a-zA-Z]*\s*\n(.*)\n?```\s*$", out, re.DOTALL)
     if fence:

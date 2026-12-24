@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,13 +59,26 @@ def load_queue(path: Path | None = None) -> list[QueueEntry]:
 
 
 def save_queue(entries: list[QueueEntry], path: Path | None = None) -> Path:
-    """Speichert die Warteschlange atomar (erst .tmp, dann Umbenennen)."""
+    """Speichert die Warteschlange atomar (eindeutige .tmp-Datei + Umbenennen)."""
     path = path or queue_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    payload = {"entries": [e.to_dict() for e in entries]}
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    payload = json.dumps({"entries": [e.to_dict() for e in entries]}, indent=2, ensure_ascii=False)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(payload)
+            fh.flush()
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return path
 
 

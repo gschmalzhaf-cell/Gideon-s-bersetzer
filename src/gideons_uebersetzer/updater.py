@@ -8,6 +8,7 @@ github.com; beides wird im UI-Text klar benannt.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -46,8 +47,16 @@ def is_newer(remote: str, local: str) -> bool:
     return parse_version(remote) > parse_version(local)
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(CHUNK_BYTES), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def latest_release() -> dict:
-    """Liefert {'version', 'asset_name', 'asset_url'} der neuesten veröffentlichten GitHub-Release."""
+    """Liefert {'version', 'asset_name', 'asset_url', 'asset_digest'} der neuesten GitHub-Release."""
     try:
         resp = requests.get(RELEASES_API, headers={"Accept": "application/vnd.github+json"}, timeout=(CONNECT_TIMEOUT, 15))
     except requests.RequestException as exc:
@@ -61,17 +70,21 @@ def latest_release() -> dict:
     version = (data.get("tag_name") or "").lstrip("v")
     if not parse_version(version) or parse_version(version) == (0,):
         raise UpdateError("Die neueste Release trägt keinen Versions-Tag (vX.Y.Z).")
-    best: tuple[tuple[int, ...], str, str] | None = None
+    best: tuple[tuple[int, ...], str, str, str] | None = None
     for asset in data.get("assets", []):
         m = INSTALLER_ASSET_RE.match(asset.get("name", ""))
         url = asset.get("browser_download_url") or ""
+        digest = asset.get("digest") or ""
         if m and url:
-            candidate = (parse_version(m.group(1)), asset["name"], url)
+            candidate = (parse_version(m.group(1)), asset["name"], url, digest)
             if best is None or candidate[0] > best[0]:
                 best = candidate
     if best is None:
         raise UpdateError(f"Release v{version} enthält keinen Installer (Tolino-Uebersetzer-Setup-<Version>.exe).")
-    return {"version": version, "asset_name": best[1], "asset_url": best[2]}
+    result = {"version": version, "asset_name": best[1], "asset_url": best[2]}
+    if best[3]:
+        result["asset_digest"] = best[3]
+    return result
 
 
 def check_for_update() -> dict | None:
@@ -92,8 +105,9 @@ def download_installer(
     asset_name: str | None = None,
     progress_cb=None,
     cancel_event: threading.Event | None = None,
+    expected_sha256: str = "",
 ) -> Path:
-    """Lädt den Installer mit Fortschritt/Abbruch und .part-Fortsetzung. Liefert den Pfad."""
+    """Lädt den Installer mit Fortschritt/Abbruch, Vollständigkeits- & optionaler SHA-256-Prüfung."""
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     name = asset_name or url.rsplit("/", 1)[-1] or "Tolino-Uebersetzer-Setup-update.exe"
@@ -103,7 +117,8 @@ def download_installer(
         return dest
 
     downloaded = part.stat().st_size if part.is_file() else 0
-    headers = {"User-Agent": f"Gideons-Uebersetzer/{__version__}"}
+    user_agent = f"Gideons-Uebersetzer/{__version__}"
+    headers = {"User-Agent": user_agent}
     if downloaded:
         headers["Range"] = f"bytes={downloaded}-"
     try:
@@ -117,19 +132,24 @@ def download_installer(
         except OSError:
             pass
         downloaded = 0
-        resp = requests.get(url, headers={"User-Agent": f"Gideons-Uebersetzer/{__version__}"}, stream=True, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+        try:
+            resp = requests.get(url, headers={"User-Agent": user_agent}, stream=True, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+        except requests.RequestException as exc:
+            raise UpdateError(f"Der Update-Download konnte nicht neu gestartet werden: {exc}") from exc
     if resp.status_code not in (200, 206):
         resp.close()
         raise UpdateError(f"GitHub hat den Download abgelehnt (HTTP {resp.status_code}).")
-    total = downloaded + int(resp.headers.get("Content-Length") or 0)
-    if resp.status_code == 200:
+    mode = "ab" if (resp.status_code == 206 and downloaded > 0) else "wb"
+    if mode == "wb":
         downloaded = 0
+    content_length = int(resp.headers.get("Content-Length") or 0)
+    total = (downloaded + content_length) if content_length > 0 else 0
     start = time.monotonic()
     last = start
     last_bytes = downloaded
     speed = 0.0
     try:
-        with open(part, "ab") as fh:
+        with open(part, mode) as fh:
             for block in resp.iter_content(chunk_size=CHUNK_BYTES):
                 if cancel_event is not None and cancel_event.is_set():
                     raise UpdateCancelled("Download abgebrochen.")
@@ -148,6 +168,28 @@ def download_installer(
         raise UpdateError(f"Der Update-Download wurde unterbrochen: {exc}") from exc
     finally:
         resp.close()
+
+    if total > 0 and downloaded < total:
+        raise UpdateError(
+            "Der Update-Download war unvollständig. Bitte erneut starten – "
+            "der Fortschritt wird automatisch fortgesetzt."
+        )
+
+    expected = (expected_sha256 or "").strip().lower()
+    if expected.startswith("sha256:"):
+        expected = expected[len("sha256:"):].strip()
+    if expected:
+        actual = _sha256_file(part).lower()
+        if actual != expected:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            raise UpdateError(
+                "Die heruntergeladene Installer-Datei hat eine ungültige SHA-256-Prüfsumme "
+                "und wurde verworfen. Bitte Download erneut versuchen."
+            )
+
     os.replace(part, dest)
     if progress_cb is not None:
         progress_cb(downloaded, total, speed)
@@ -159,5 +201,7 @@ def run_installer(installer_path: Path) -> None:
     path = str(installer_path)
     if sys.platform.startswith("win"):
         subprocess.Popen([path])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
     else:
         subprocess.Popen(["xdg-open", path])

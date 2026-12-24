@@ -144,10 +144,22 @@ def test_cli_rebuild_uses_cache(monkeypatch, tmp_path, sample_pdf, capsys):
     monkeypatch.setattr(cli, "_build_translator", lambda args, settings: (ScriptedTranslator(), "offline"))
     rc = cli.main(["uebersetzen", str(sample_pdf), "--no-resume", "--no-cover"])
     assert rc == 0
-    # nach erfolgreichem Lauf ist der Cache geleert -> rebuild ohne Cache schlägt fehl
+    # Zwischenspeicher bleibt standardmäßig erhalten -> rebuild klappt sofort
     rc = cli.main(["rebuild", str(sample_pdf)])
+    assert rc == 0
+    assert "EPUB neu erzeugt" in capsys.readouterr().out
+
+    # Unübersetzte Datei ohne Cache -> Exit 2
+    other = tmp_path / "other.pdf"
+    other.write_bytes(sample_pdf.read_bytes())
+    rc = cli.main(["rebuild", str(other)])
     assert rc == 2
     assert "Kein Zwischenspeicher" in capsys.readouterr().out
+
+    # Nicht existierende Datei -> sauber Exit 1 ohne Traceback
+    rc = cli.main(["rebuild", str(tmp_path / "fehlt.pdf")])
+    assert rc == 1
+    assert "Fehler" in capsys.readouterr().out
 
 
 def test_cli_verbindung_testen(monkeypatch, tmp_path, capsys):
@@ -156,15 +168,23 @@ def test_cli_verbindung_testen(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
     monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
 
+    seen_keys = []
+
     class R:
         ok = True
         message = "Verbindung OK – Modell antwortet."
         details = "3 Modelle verfügbar"
 
-    monkeypatch.setattr(translator_api, "check_connection", lambda *a, **k: R())
+    def fake_check(key, model, endpoint):
+        seen_keys.append(key)
+        return R()
+
+    monkeypatch.setattr(translator_api, "check_connection", fake_check)
+    monkeypatch.setenv("MISTRAL_API_KEY", "env-secret-key")
     rc = cli.main(["verbindung", "testen"])
     out = capsys.readouterr().out
     assert rc == 0
+    assert seen_keys == ["env-secret-key"]
     assert "OK:" in out and "Verbindung OK" in out and "3 Modelle" in out
 
     class RBad:
@@ -177,3 +197,18 @@ def test_cli_verbindung_testen(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 1
     assert "FEHLER:" in out and "401" in out
+
+
+def test_cli_keyboard_interrupt_exits_130(monkeypatch, tmp_path, sample_pdf, capsys):
+    monkeypatch.setattr(settings_mod, "default_settings_path", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(settings_mod, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(settings_mod, "default_output_dir", lambda: tmp_path / "out")
+
+    class InterruptTranslator:
+        def translate_stream(self, *a, **k):
+            raise KeyboardInterrupt()
+
+    monkeypatch.setattr(cli, "_build_translator", lambda args, settings: (InterruptTranslator(), "offline"))
+    rc = cli.main(["uebersetzen", str(sample_pdf), "--no-resume", "--no-cover"])
+    assert rc == 130
+    assert "abgebrochen" in capsys.readouterr().out

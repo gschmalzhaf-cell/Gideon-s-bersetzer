@@ -102,6 +102,19 @@ def imports_from_archive(exe_path: str) -> list[str]:
         os.unlink(tmp)
 
 
+REQUIRED_GUI_ASSETS = (
+    "app_icon_256.png",
+    "app_icon_64.png",
+    "empty_queue.png",
+    "wizard_hero.png",
+)
+
+
+def missing_gui_assets(root: str) -> list[str]:
+    """Prüft, ob alle gebündelten GUI-Assets im Onedir-Bundle vorhanden sind."""
+    return [name for name in REQUIRED_GUI_ASSETS if find_file(root, name.lower()) is None]
+
+
 def main(path: str) -> int:
     if os.path.isdir(path):
         dlls = dll_names_from_dir(path)
@@ -127,6 +140,13 @@ def main(path: str) -> int:
     for required in ("python312.dll", "vcruntime140.dll"):
         if required not in bases:
             problems.append(f"{required} fehlt im Bundle (App startet ohne VC-Redist auf dem Zielrechner nicht)")
+
+    if os.path.isdir(path):
+        missing_assets = missing_gui_assets(path)
+        if missing_assets:
+            problems.append(f"GUI-Assets fehlen im Bundle: {', '.join(missing_assets)}")
+        else:
+            print("Alle gebuendelten GUI-Assets gefunden:", ", ".join(REQUIRED_GUI_ASSETS))
 
     if imports:
         print("python312.dll importiert:", ", ".join(sorted(set(imports))))

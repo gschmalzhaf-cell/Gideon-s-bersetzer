@@ -80,3 +80,34 @@ def test_unsupported_suffix_rejected(tmp_path):
 def test_missing_file_rejected(tmp_path):
     with pytest.raises(PdfError):
         document_reader.read_book(tmp_path / "gibts-nicht.epub")
+
+
+def test_read_epub_skips_head_title_duplicates(tmp_path):
+    parser = document_reader._EpubHtmlParser()
+    parser.feed(
+        "<html><head><title>UniqueHeadTitle</title><style>.x{color:red}</style></head>"
+        "<body><h1>Chapter Heading</h1><p>Body paragraph text.</p></body></html>"
+    )
+    parser.close()
+    texts = [t for t, _is_h in parser.blocks]
+    assert "UniqueHeadTitle" not in texts
+    assert ".x{color:red}" not in texts
+    assert ("Chapter Heading", True) in parser.blocks
+    assert ("Body paragraph text.", False) in parser.blocks
+
+
+def test_read_docx_recognizes_german_heading_styles(tmp_path):
+    import docx
+    from docx.enum.style import WD_STYLE_TYPE
+
+    docx_path = tmp_path / "de_styles.docx"
+    doc = docx.Document()
+    doc.styles.add_style("Überschrift 1", WD_STYLE_TYPE.PARAGRAPH)
+    p_head = doc.add_paragraph("Kapitel Eins")
+    p_head.style = doc.styles["Überschrift 1"]
+    doc.add_paragraph("Ein deutscher Absatz.")
+    doc.save(str(docx_path))
+
+    parsed = document_reader.read_book(docx_path)
+    assert any(c.title == "Kapitel Eins" for c in parsed.chapters)
+    assert any("Ein deutscher Absatz." in p.text for c in parsed.chapters for p in c.paragraphs)

@@ -36,9 +36,14 @@ def sse(*contents):
     return lines
 
 
-def make_translator():
-    return ApiTranslator(api_key="test-key", model="mistral-small-latest",
-                         endpoint="https://api.mistral.ai/v1/chat/completions")
+def make_translator(max_retries=3, backoff_base=0.0):
+    return ApiTranslator(
+        api_key="test-key",
+        model="mistral-small-latest",
+        endpoint="https://api.mistral.ai/v1/chat/completions",
+        max_retries=max_retries,
+        backoff_base=backoff_base,
+    )
 
 
 def test_requires_api_key():
@@ -53,7 +58,9 @@ def test_streaming_success_and_char_count(monkeypatch):
         captured["url"] = url
         captured["headers"] = headers
         captured["payload"] = json
-        return FakeStreamResponse(200, sse("Hallo ", "Welt", "!"))
+        resp = FakeStreamResponse(200, sse("Hallo ", "Welt", "!"))
+        captured["resp"] = resp
+        return resp
 
     monkeypatch.setattr(requests, "post", fake_post)
     tokens = []
@@ -67,12 +74,20 @@ def test_streaming_success_and_char_count(monkeypatch):
     assert captured["payload"]["stream"] is True
     assert captured["payload"]["model"] == "mistral-small-latest"
     assert captured["headers"]["Authorization"] == "Bearer test-key"
+    assert captured["resp"].encoding == "utf-8"
 
 
-def test_http_401_german_message(monkeypatch):
-    monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(401, json_body={"message": "bad key"}))
+def test_http_401_german_message_no_retry(monkeypatch):
+    calls = []
+
+    def fake_post(*a, **k):
+        calls.append(1)
+        return FakeStreamResponse(401, json_body={"message": "bad key"})
+
+    monkeypatch.setattr(requests, "post", fake_post)
     with pytest.raises(ApiError, match="abgelehnt"):
         make_translator().translate([{"role": "user", "content": "x"}])
+    assert len(calls) == 1  # 401 darf niemals wiederholt werden
 
 
 def test_http_429_and_500(monkeypatch):
@@ -82,6 +97,44 @@ def test_http_429_and_500(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: FakeStreamResponse(503, text="oops"))
     with pytest.raises(ApiError, match="Serverproblem"):
         make_translator().translate([{"role": "user", "content": "x"}])
+
+
+def test_transient_429_retries_then_succeeds(monkeypatch):
+    from gideons_uebersetzer import translator_api
+
+    sleeps = []
+    monkeypatch.setattr(translator_api, "_sleep_cancelable", lambda delay, cancel: sleeps.append(delay))
+    responses = [
+        FakeStreamResponse(429, text="rate limited"),
+        FakeStreamResponse(503, text="overloaded"),
+        FakeStreamResponse(200, sse("Erfolg!")),
+    ]
+    responses[0].headers = {"Retry-After": "2"}
+    idx = {"n": 0}
+
+    def fake_post(*a, **k):
+        r = responses[idx["n"]]
+        idx["n"] += 1
+        return r
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    text, _ = make_translator(max_retries=3, backoff_base=0.5).translate([{"role": "user", "content": "x"}])
+    assert text == "Erfolg!"
+    assert len(sleeps) == 2
+    assert sleeps[0] == 2.0  # Retry-After beachtet
+
+
+def test_http_422_never_retried(monkeypatch):
+    calls = []
+
+    def fake_post(*a, **k):
+        calls.append(1)
+        return FakeStreamResponse(422, json_body={"message": "invalid body"})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    with pytest.raises(ApiError, match="422"):
+        make_translator().translate([{"role": "user", "content": "x"}])
+    assert len(calls) == 1
 
 
 def test_timeout(monkeypatch):

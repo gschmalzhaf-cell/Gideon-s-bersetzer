@@ -119,3 +119,58 @@ def test_download_installer_http_error(monkeypatch, tmp_path):
     monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResp(403, text="forbidden"))
     with pytest.raises(updater.UpdateError, match="403"):
         updater.download_installer("https://x/a.exe", tmp_path)
+
+
+def test_download_installer_rejects_incomplete_transfer(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        updater.requests,
+        "get",
+        lambda *a, **k: FakeResp(200, headers={"Content-Length": "5000"}, chunks=[b"x" * 1000]),
+    )
+    with pytest.raises(updater.UpdateError, match="unvollständig"):
+        updater.download_installer("https://x/a.exe", tmp_path, asset_name="a.exe")
+    assert not (tmp_path / "a.exe").exists()
+
+
+def test_download_installer_verifies_sha256(monkeypatch, tmp_path):
+    import hashlib
+
+    data = b"installer-bytes-1234"
+    good_digest = "sha256:" + hashlib.sha256(data).hexdigest()
+
+    monkeypatch.setattr(
+        updater.requests,
+        "get",
+        lambda *a, **k: FakeResp(200, headers={"Content-Length": str(len(data))}, chunks=[data]),
+    )
+    dest = updater.download_installer("https://x/ok.exe", tmp_path, asset_name="ok.exe", expected_sha256=good_digest)
+    assert dest.is_file()
+
+    with pytest.raises(updater.UpdateError, match="SHA-256"):
+        updater.download_installer("https://x/bad.exe", tmp_path, asset_name="bad.exe", expected_sha256="sha256:" + "0" * 64)
+    assert not (tmp_path / "bad.exe").exists()
+    assert not (tmp_path / "bad.exe.part").exists()
+
+
+def test_latest_release_extracts_digest_and_macos_open(monkeypatch, tmp_path):
+    import sys
+
+    rel_json = {
+        "tag_name": "v9.9.9",
+        "assets": [
+            {
+                "name": "Tolino-Uebersetzer-Setup-9.9.9.exe",
+                "browser_download_url": "https://x/9.9.9.exe",
+                "digest": "sha256:abcdef",
+            }
+        ],
+    }
+    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResp(200, rel_json))
+    rel = updater.latest_release()
+    assert rel["asset_digest"] == "sha256:abcdef"
+
+    launched = []
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda cmd: launched.append(cmd))
+    updater.run_installer(tmp_path / "app.dmg")
+    assert launched == [["open", str(tmp_path / "app.dmg")]]

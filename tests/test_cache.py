@@ -31,3 +31,24 @@ def test_cache_clear(tmp_path, sample_pdf):
     assert cache.cache_file.is_file()
     cache.clear()
     assert not cache.cache_file.exists()
+
+
+def test_cache_persists_target_lang_and_metadata(tmp_path, sample_pdf):
+    cache_file = TranslationCache.cache_file_for(sample_pdf, tmp_path / "cache")
+    cache = TranslationCache(
+        sample_pdf,
+        cache_file,
+        tool="offline",
+        target_lang="en",
+        chapter_titles={0: "Chapter One"},
+        summaries={0: "Short summary."},
+    )
+    cache.record(0, "Hallo Welt", "Hello world", STATUS_DONE)
+
+    loaded = TranslationCache.load(sample_pdf, base_dir=tmp_path / "cache")
+    assert loaded is not None
+    assert loaded.target_lang == "en"
+    assert loaded.chapter_titles == {0: "Chapter One"}
+    assert loaded.summaries == {0: "Short summary."}
+    assert loaded.matches(["Hallo Welt"], target_lang="en")
+    assert not loaded.matches(["Hallo Welt"], target_lang="fr")

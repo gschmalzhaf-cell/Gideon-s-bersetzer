@@ -14,3 +14,10 @@ Verfolgt als Issues im Projekt (je Klick öffnet sich der Issue):
 - [x] [#9](https://github.com/gschmalzhaf-cell/Gideon-s-bersetzer/issues/9) **Lern-Features: Anki-Vokabelexport + Kapitel-Zusammenfassungen** – `vocab_export.py` (CSV), `--summaries`.
 - [x] [#10](https://github.com/gschmalzhaf-cell/Gideon-s-bersetzer/issues/10) **Hörbuch-Ausgabe (lokale Piper-TTS)** – `tts.py`, WAV pro Kapitel + M3U, Stimme on demand.
 - [x] [#11](https://github.com/gschmalzhaf-cell/Gideon-s-bersetzer/issues/11) **macOS-/Linux-Builds** – CI `build-macos-linux.yml` + `gideons_uebersetzer_posix.spec`.
+
+## Umgesetzt mit v1.7.0 – v1.8.0
+
+- [x] **Mistral-Verbindungstest (v1.7.0)** – CLI `verbindung testen` + Button „Verbindung testen …“ in den Einstellungen (`translator_api.check_connection`).
+- [x] **„Cozy Literary Atelier“-GUI-Redesign & Visual-Assets (v1.8.0)** – neues Buch-Wappen-Emblem, Empty-Dropzone-Illustration, Wizard-Hero-Banner, aktualisierte Windows-Installer-Grafiken, Drag-&-Drop-Umsortierung der Warteschlange, sicheres Schließen während aktiver Übersetzung, TTS-Stimme/-Tempo in den Einstellungen und nicht-blockierende Hintergrund-Worker.
+- [x] **Technik-, Stabilitäts- & Sicherheits-Update (v1.8.0)** – PyMuPDF `>=2.2` (CVE-2026-82035), Piper-TTS 1.9+ (`piper_tts`), Mistral-API-Backoff & OCR 4.1, Frozen-Binary-`--probe-llama`, 64-Bit-Download-Fortschritt, atomare Writes + POSIX-`0600` für `settings.json`, SHA-256-Update-Prüfung, Cache-Erhalt für Nachbearbeitung & `rebuild`, sowie kritische GUI-/Post-Editing-Bugfixes.
+
