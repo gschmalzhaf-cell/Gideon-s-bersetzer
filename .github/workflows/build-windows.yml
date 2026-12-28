@@ -10,10 +10,11 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write  # für Releases (gh release)
+  contents: read  # Releases haben eigene Job-Berechtigungen
 
 jobs:
   build:
@@ -90,33 +91,6 @@ jobs:
           path: packaging/dist/${{ env.SETUP_FILE }}
           retention-days: 30
 
-      - name: Release Notes aus CHANGELOG.md extrahieren (bei Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: python packaging/extract_release_notes.py ${{ github.ref_name }} CHANGELOG.md release-notes.txt
-
-      - name: Release veröffentlichen (bei Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: |
-          gh release create ${{ github.ref_name }} "packaging/dist/${{ env.SETUP_FILE }}" --title "Gideon's Übersetzer ${{ github.ref_name }}" --notes-file release-notes.txt
-
-      - name: Draft-Release aktualisieren (bei Push auf main)
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: |
-          $setup = "packaging/dist/$env:SETUP_FILE"
-          $notes = "Automatisch gebaut bei Push auf main. Installer ohne Modell; das Modell (ca. 4-5 GB) lädt die App beim ersten Start selbst. Nur für Tests – nicht das offizielle Release."
-          if (gh release view latest-build 2>$null) {
-            gh release upload latest-build $setup --clobber
-            gh release edit latest-build --notes $notes
-          } else {
-            gh release create latest-build $setup --draft --title "Entwicklungs-Build (automatisch)" --notes $notes
-          }
-
   # Release nach jeder Änderung: Wenn CHANGELOG.md oben einen Abschnitt "## vX.Y.Z"
   # enthält, für den es noch keinen Release gibt, wird hier (nach grünem Build) der
   # Tag gesetzt und der Release direkt veröffentlicht – mit dem Installer aus dem
@@ -125,7 +99,7 @@ jobs:
   # wird der Release hier direkt per gh CLI erstellt, nicht über den Tag-Trigger.)
   auto-release:
     needs: build
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -170,3 +144,57 @@ jobs:
           fi
           gh release create "$version" "$setup" --title "Gideon's Übersetzer $version" --notes-file release-notes.txt
           echo "Release $version veröffentlicht."
+
+      - name: Draft-Release aktualisieren (bei Push auf main)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          setup=$(find artifact -name "Tolino-Uebersetzer-Setup-*.exe" | head -1)
+          if [ -z "$setup" ]; then
+            echo "::error::Installer-Artefakt nicht gefunden"
+            exit 1
+          fi
+          notes="Automatisch gebaut bei Push auf main. Installer ohne Modell; das Modell (ca. 4-5 GB) lädt die App beim ersten Start selbst. Nur für Tests – nicht das offizielle Release."
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release upload latest-build "$setup" --clobber
+            gh release edit latest-build --notes "$notes"
+          else
+            gh release create latest-build "$setup" --draft --title "Entwicklungs-Build (automatisch)" --notes "$notes"
+          fi
+
+  tag-release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      - name: Repo auschecken
+        uses: actions/checkout@v7
+
+      - name: Installer-Artefakt aus dem Build-Job laden
+        uses: actions/download-artifact@v8
+        with:
+          name: Tolino-Uebersetzer-Setup
+          path: artifact
+
+      - name: Release Notes aus CHANGELOG.md extrahieren
+        run: python3 packaging/extract_release_notes.py "$TAG_NAME" CHANGELOG.md release-notes.txt
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          setup=$(find artifact -name "Tolino-Uebersetzer-Setup-*.exe" | head -1)
+          if [ -z "$setup" ]; then
+            echo "::error::Installer-Artefakt nicht gefunden"
+            exit 1
+          fi
+          gh release create "$TAG_NAME" "$setup" --title "Gideon's Übersetzer $TAG_NAME" --notes-file release-notes.txt
