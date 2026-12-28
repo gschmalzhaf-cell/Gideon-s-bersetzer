@@ -26,6 +26,11 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.9.1 – 2026-12-28
+
+### Neu
+- **Persistente Cover-Einstellung (`settings.py`, `main_window.py`, `pipeline.py`, `cli.py`):** In den Einstellungen kann nun festgelegt werden, ob vorhandene Deckbilder übernommen und fehlende Cover offline generiert werden. Die Option gilt für GUI-Übersetzungen, CLI-Exporte und den EPUB-Neuaufbau; `--no-cover` steht auch bei `rebuild` zur Verfügung.
+
 ## v1.9.0 – 2026-12-28
 
 ### Neu

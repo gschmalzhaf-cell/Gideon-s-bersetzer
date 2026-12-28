@@ -80,6 +80,19 @@ def test_settings_dialog_builds(qapp, tmp_path):
     assert dlg.spin_temp.value() == pytest.approx(0.3)
     assert dlg.spin_chunk.value() == 1500
     assert not dlg.chk_online.isChecked()  # Online-Betrieb standardmäßig aus
+    assert dlg.chk_cover.isChecked()
+    dlg.close()
+    dlg.deleteLater()
+    qapp.processEvents()
+
+
+def test_settings_dialog_saves_cover_setting(qapp, monkeypatch):
+    saved = []
+    monkeypatch.setattr("gideons_uebersetzer.main_window.save_settings", lambda settings: saved.append(settings))
+    dlg = SettingsDialog(Settings())
+    dlg.chk_cover.setChecked(False)
+    dlg._accept()
+    assert saved[0].cover_enabled is False
     dlg.close()
     dlg.deleteLater()
     qapp.processEvents()

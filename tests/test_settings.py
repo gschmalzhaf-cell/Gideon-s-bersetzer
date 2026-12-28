@@ -115,3 +115,9 @@ def test_keep_cache_default_and_posix_permissions(tmp_path):
     if os.name != "nt":
         mode = stat.S_IMODE(out.stat().st_mode)
         assert mode == 0o600
+
+
+def test_cover_enabled_default_and_roundtrip(tmp_path):
+    assert settings.Settings().cover_enabled is True
+    path = settings.save_settings(settings.Settings(cover_enabled=False), tmp_path / "settings.json")
+    assert settings.load_settings(path).cover_enabled is False
