@@ -103,7 +103,7 @@ python -m venv .venv
 ### Windows-Installer bauen
 
 Lokal in einem Schritt über `packaging\build-windows.bat` oder manuell:
-1. CPU-Wheel von `llama-cpp-python` (`>=0.3.30,<0.3.36`, AVX2-sicher) aus `requirements.txt` verwenden (CUDA-Builds laden auf Rechnern ohne NVIDIA-Treiber nicht).
+1. CPU-Build von `llama-cpp-python` (`>=0.3.30,<0.3.36`, AVX2; Windows-Release ohne native Runner-Optimierung) aus `requirements.txt` verwenden (CUDA-Builds laden auf Rechnern ohne NVIDIA-Treiber nicht).
 2. `pyinstaller packaging/gideons_uebersetzer.spec --distpath packaging/dist` → Onedir-Ordner `packaging\dist\Gideons-Uebersetzer\`
 3. `python packaging/check_bundle.py packaging/dist/Gideons-Uebersetzer` prüft `llama.dll`, `python312.dll`, VC-Runtime-DLLs und GUI-Assets.
 4. Inno Setup 6 mit `packaging/installer.iss` kompilieren → `packaging\dist\Tolino-Uebersetzer-Setup-<Version>.exe`.

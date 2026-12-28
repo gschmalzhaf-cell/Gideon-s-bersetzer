@@ -34,6 +34,7 @@ Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 ### Geändert
 - **EPUB-Cover-Kompatibilität (`cover.py`):** EPUB-2- und EPUB-3-Cover werden erkannt, JPEG- und SVG-Bilder werden für den Tolino-Export als PNG normalisiert. Verschachtelte und URL-kodierte Cover-Pfade werden unterstützt.
 - **Build und Release (`packaging/`, `.github/workflows/`):** Das neue Cover-Modul ist in Windows-, macOS- und Linux-Builds enthalten. GitHub Actions wurden auf die aktuellen Majors aktualisiert: `checkout` v7, `setup-python` v7, `upload-artifact` v7 und `download-artifact` v8.
+- **Windows-Release-Build:** `llama.cpp` wird mit `GGML_NATIVE=OFF` und AVX2 aus dem Source gebaut, damit der Installer nicht von den Instruktionen des CI-Runners abhängt.
 
 ## v1.8.0 – 2026-12-24
 

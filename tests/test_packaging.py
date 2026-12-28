@@ -170,6 +170,14 @@ def test_requirements_pin_llama_cpp_avx2_safe():
     assert "<0.3.36" in line and ">=0.3.30" in line
 
 
+def test_windows_workflow_builds_portable_llama_cpp():
+    wf = (ROOT / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
+    assert "--no-binary llama-cpp-python" in wf
+    assert "-DGGML_NATIVE=OFF" in wf
+    assert "-DGGML_AVX512=OFF" in wf
+    assert "-DGGML_AVX2=ON" in wf
+
+
 def test_gui_assets_exist_and_bundled_in_both_specs(tmp_path):
     import importlib.util
 
