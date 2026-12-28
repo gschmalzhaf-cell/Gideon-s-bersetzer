@@ -5,7 +5,7 @@
 - ein Kapitel pro HTML-Datei, echte <p>-Absätze, UTF-8, lang-Attribut je Zielsprache
 - typografische Anführungszeichen nur bei Ziel Deutsch (»…«)
 - Titelseite mit Hinweis „<Zielsprache> Übersetzung, automatisch erstellt“
-- optional Deckbild aus der ersten PDF-Seite
+- optional Deckbild aus der Quelle oder lokal generierte Cover-Grafik
 """
 
 from __future__ import annotations

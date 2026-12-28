@@ -30,6 +30,7 @@ def test_cli_uebersetzen_with_fake_translator(monkeypatch, tmp_path, sample_pdf,
     assert epub_files[0].name.endswith("(deutsch).epub")
     with zipfile.ZipFile(epub_files[0]) as zf:
         assert "META-INF/container.xml" in zf.namelist()
+        assert not any("cover" in name for name in zf.namelist())
 
 
 def test_cli_scanned_pdf_message(monkeypatch, tmp_path, scanned_pdf, capsys):

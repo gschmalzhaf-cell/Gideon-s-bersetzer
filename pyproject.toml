@@ -1,6 +1,6 @@
 [project]
 name = "gideons-uebersetzer"
-version = "1.8.0"
+version = "1.9.0"
 description = "Bücher und Dokumente (PDF, EPUB, DOCX) lokal übersetzen und als EPUB für den Tolino ausgeben"
 requires-python = ">=3.12"
 

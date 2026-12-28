@@ -38,6 +38,7 @@ hiddenimports = [
     "gideons_uebersetzer.pdf_reader",
     "gideons_uebersetzer.ocr_reader",
     "gideons_uebersetzer.epub_builder",
+    "gideons_uebersetzer.cover",
     "gideons_uebersetzer.translator_base",
     "gideons_uebersetzer.translator_local",
     "gideons_uebersetzer.translator_api",

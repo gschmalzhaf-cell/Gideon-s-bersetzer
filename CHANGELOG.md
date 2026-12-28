@@ -26,6 +26,15 @@ ur Abschnitte aufführen, die es wirklich gibt; Features kurz und aus
 Anwendersicht beschreiben (was ändert sich beim Installieren/Nutzen?).
 -->
 
+## v1.9.0 – 2026-12-28
+
+### Neu
+- **Automatische Deckbilder für EPUB-Exporte (`cover.py`, `pipeline.py`):** Vorhandene Cover aus EPUB, PDF und DOCX werden übernommen und bleiben unverändert. Fehlt ein Cover, erzeugt die App offline ein passendes PNG aus Titel und Autor. Die Funktion gilt für GUI, CLI und den Neuaufbau aus dem Zwischenspeicher; `--no-cover` schaltet weiterhin alle Deckbilder ab.
+
+### Geändert
+- **EPUB-Cover-Kompatibilität (`cover.py`):** EPUB-2- und EPUB-3-Cover werden erkannt, JPEG- und SVG-Bilder werden für den Tolino-Export als PNG normalisiert. Verschachtelte und URL-kodierte Cover-Pfade werden unterstützt.
+- **Build und Release (`packaging/`, `.github/workflows/`):** Das neue Cover-Modul ist in Windows-, macOS- und Linux-Builds enthalten. GitHub Actions wurden auf die aktuellen Majors aktualisiert: `checkout` v7, `setup-python` v7, `upload-artifact` v7 und `download-artifact` v8.
+
 ## v1.8.0 – 2026-12-24
 
 ### Neu

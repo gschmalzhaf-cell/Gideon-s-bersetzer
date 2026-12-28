@@ -20,6 +20,7 @@ Desktop-Anwendung (Windows-Installer + macOS/Linux-Builds & CLI), die Bücher un
   - **Zweisprachiges EPUB & Lern-Features:** Optionales zweisprachiges Ausgabeformat (`<Titel> (zweisprachig).epub`), Kapitel-Zusammenfassungen als Extra-Kapitel (`--summaries`) und Anki-kompatibler Vokabelexport als CSV (`--export-vocab`).
   - **Nachbearbeitung, KI-Recherche & Gezieltes Nachübersetzen:** Der Zwischenspeicher bleibt nach Abschluss standardmäßig erhalten (`keep_cache_after_success`), sodass übersetzte Abschnitte im Nachbearbeiten-Dialog editiert, schwierige Begriffe per KI im Hintergrund recherchiert, fehlgeschlagene Abschnitte gezielt nachübersetzt (`--retry-failed`) und EPUBs ohne Neu-Übersetzung neu gebaut (`rebuild`) werden können.
   - **Automatische PDF-Bereinigung & EPUB-Strukturprüfung:** Erkennt und entfernt wiederkehrende Kopf-/Fußzeilen, heilt Silbentrennungen (`transla-\ntion` → `translation`), übersetzt Kapitelüberschriften gebündelt für das Inhaltsverzeichnis (nav + NCX) und prüft jedes erzeugte EPUB strukturell (ohne Java, optional mit `epubcheck`).
+  - **Automatische Deckbilder (v1.9.0):** Vorhandene Cover aus EPUB, PDF und DOCX werden übernommen. Fehlt ein Cover, erzeugt die App offline ein passendes PNG aus Titel und Autor – in GUI, CLI und beim Neuaufbau aus dem Zwischenspeicher. `--no-cover` deaktiviert das in der CLI.
   - **Gescannte PDFs (OCR) & optionales Hörbuch (Piper-TTS):** Seiten ohne Textebene werden lokal per **RapidOCR** erkannt (optional Mistral OCR 4.1 im Online-Betrieb); optional erzeugt lokale **Piper-TTS** (inkl. Piper 1.9+, Stimme & Tempo konfigurierbar) Kapitel-WAVs samt M3U-Playlist.
   - **Satzgrenzen-Chunking, TranslateGemma-2K-Schutz & Hardware-Empfehlung:** Überlange Absätze werden an Satzgrenzen geteilt, TranslateGemma-Chunks auf sichere 750 Wörter gedeckelt, `<think>`-Blöcke bereinigt und RAM/GPU lokal für eine passende Modell-Empfehlung ausgewertet.
 - **Unterbrechen & Fortsetzen:** Jeder übersetzte Abschnitt wird atomar zwischengespeichert; nach einem Abbruch kann genau dort fortgesetzt werden.
@@ -136,6 +137,7 @@ src/gideons_uebersetzer/
   translator_local.py # Lokales llama.cpp (GGUF, CUDA/CPU, Subprozess-AVX2-Probe)
   translator_api.py   # Mistral-API (UTF-8-SSE-Streaming, Backoff/Retries, Verbindungstest, Zeichenzählung)
   epub_builder.py     # EPUB 3 für den Tolino (einsprachig & zweisprachig, nav + NCX, Spine inkl. Titelseite, Deckbild)
+  cover.py            # Cover aus der Quelle übernehmen oder offline aus Titel & Autor generieren
   epub_check.py       # EPUB-Strukturprüfung ohne Java + optional epubcheck
   vocab_export.py     # Anki-Vokabelexport (UTF-8-BOM CSV)
   tts.py              # Optionale lokale Hörbuch-Ausgabe via Piper-TTS (>=1.9 & Legacy, WAV + M3U)

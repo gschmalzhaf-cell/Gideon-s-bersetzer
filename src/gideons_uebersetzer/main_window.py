@@ -51,7 +51,6 @@ from . import (
     epub_check,
     intelligence,
     model_manager,
-    pdf_reader,
     queue_store,
     report as report_mod,
     vocab_export,
@@ -190,7 +189,6 @@ class _Worker(QThread):
                         self.log.emit(f"Zwischenspeicher für „{doc_path.name}“ gefunden – wird fortgesetzt.")
                     else:
                         cache = TranslationCache(doc_path, TranslationCache.cache_file_for(doc_path), tool=self.settings.tool)
-                    cover = pdf_reader.extract_cover_png(doc_path) if doc_path.suffix.lower() == ".pdf" else None
                     pipeline = TranslationPipeline(
                         book=book,
                         translator=self._translator,
@@ -199,7 +197,6 @@ class _Worker(QThread):
                         listener=_GuiListener(self),
                         cancel_event=self.cancel_event,
                         glossary=load_glossary(self.settings.glossary_path),
-                        cover_png=cover,
                         retry_failed=self.retry_failed,
                     )
                     result = pipeline.run()
