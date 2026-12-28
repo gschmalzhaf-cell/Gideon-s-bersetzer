@@ -11,6 +11,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -30,10 +31,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Repo auschecken
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Python 3.12 einrichten
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -64,7 +65,7 @@ jobs:
           echo "Smoke-Test ok: $($bin --version)"
 
       - name: Artefakt bereitstellen
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Gideons-Uebersetzer-${{ matrix.os_name }}
           path: packaging/dist/Gideons-Uebersetzer/

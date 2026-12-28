@@ -263,10 +263,6 @@ def _cmd_uebersetzen(args) -> int:
             if cache is None:
                 cache = TranslationCache(doc_path, TranslationCache.cache_file_for(doc_path), tool=tool, target_lang=settings.target_lang)
 
-            cover = None
-            if not args.no_cover and doc_path.suffix.lower() == ".pdf":
-                cover = pdf_reader.extract_cover_png(doc_path)
-
             pipeline = TranslationPipeline(
                 book=book,
                 translator=translator,
@@ -275,8 +271,8 @@ def _cmd_uebersetzen(args) -> int:
                 listener=CliListener(),
                 cancel_event=threading.Event(),
                 glossary=load_glossary(settings.glossary_path),
-                cover_png=cover,
                 retry_failed=args.retry_failed,
+                cover_enabled=not args.no_cover,
             )
             try:
                 result = pipeline.run()
@@ -482,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     p_tr.add_argument("--chunk-size", type=int, default=None, help="Wörter pro Abschnitt (Standard: 1500)")
     p_tr.add_argument("--temperature", type=float, default=None, help="Temperatur (Standard: 0,3)")
     p_tr.add_argument("--no-resume", action="store_true", help="Keinen vorhandenen Zwischenspeicher verwenden")
-    p_tr.add_argument("--no-cover", action="store_true", help="Kein Deckbild aus der ersten PDF-Seite übernehmen")
+    p_tr.add_argument("--no-cover", action="store_true", help="Keine Deckbilder übernehmen oder generieren")
     p_tr.add_argument("--no-ocr", action="store_true", help="OCR ausschalten – reine Scan-PDFs werden abgelehnt")
     p_tr.add_argument("--ocr-backend", choices=["local", "mistral"], default=None,
                       help="OCR-Backend für Scans (Standard: aus Einstellungen). 'mistral' nur im Online-Betrieb – "

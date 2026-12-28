@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import epub_builder, intelligence, pdf_reader, vocab_export
+from . import cover as cover_mod, epub_builder, intelligence, vocab_export
 from .cache import STATUS_DONE, STATUS_FAILED, TranslationCache
 from .pdf_reader import PdfBook
 from .settings import TARGET_LANG_IDS
@@ -101,6 +101,7 @@ class TranslationPipeline:
         cover_png: bytes | None = None,
         retry_failed: bool = False,
         keep_cache: bool | None = None,
+        cover_enabled: bool = True,
     ):
         self.book = book
         self.translator = translator
@@ -151,7 +152,7 @@ class TranslationPipeline:
                 book.title, bilingual=self.bilingual, target_lang=self.target_lang
             )
         self.output_path = Path(output_path)
-        self.cover_png = cover_png
+        self.cover_png = cover_mod.resolve_cover_png(book, cover_png) if cover_enabled else None
 
     def _cancelled(self) -> bool:
         return self.cancel_event.is_set()
@@ -580,8 +581,7 @@ def rebuild_epub_from_cache(book, settings, cache, cover_png: bytes | None = Non
     out_path = settings.resolved_output_dir() / epub_builder.output_filename(
         book.title, bilingual=bool(getattr(settings, "bilingual", False)), target_lang=target_lang
     )
-    if cover_png is None and getattr(book, "path", None) and Path(book.path).suffix.lower() == ".pdf" and Path(book.path).is_file():
-        cover_png = pdf_reader.extract_cover_png(book.path)
+    cover_png = cover_mod.resolve_cover_png(book, cover_png)
     chapter_titles_de = getattr(cache, "chapter_titles", None) or None
     summaries = getattr(cache, "summaries", None) or None
     result = epub_builder.build_epub(

@@ -50,7 +50,8 @@ Einstellungen (3 Reiter)
   TranslateGemma-12B-IT (6,8 GB) und TranslateGemma-4B-IT (2,3 GB) inkl. Hardware-Tipp,
   Speicherstatus, Modell laden/löschen sowie Erststart-Assistent.
 • Qualität & OCR: Stil-Profil (Roman / Sachbuch / Fachbuch), Auto-Glossar, zweisprachiges
-  EPUB, Kapitel-Zusammenfassungen, optionales Hörbuch (lokale Piper-TTS inkl. Stimme &
+  EPUB mit automatisch übernommenem oder offline generiertem Deckbild,
+  Kapitel-Zusammenfassungen, optionales Hörbuch (lokale Piper-TTS inkl. Stimme &
   Tempo), Temperatur, Abschnittsgröße sowie OCR für gescannte PDF-Seiten (Standard:
   lokal per RapidOCR; optional Mistral OCR im Online-Betrieb).
 
