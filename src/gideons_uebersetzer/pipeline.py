@@ -101,7 +101,7 @@ class TranslationPipeline:
         cover_png: bytes | None = None,
         retry_failed: bool = False,
         keep_cache: bool | None = None,
-        cover_enabled: bool = True,
+        cover_enabled: bool | None = None,
     ):
         self.book = book
         self.translator = translator
@@ -152,6 +152,8 @@ class TranslationPipeline:
                 book.title, bilingual=self.bilingual, target_lang=self.target_lang
             )
         self.output_path = Path(output_path)
+        if cover_enabled is None:
+            cover_enabled = bool(getattr(settings, "cover_enabled", True))
         self.cover_png = cover_mod.resolve_cover_png(book, cover_png) if cover_enabled else None
 
     def _cancelled(self) -> bool:
@@ -561,7 +563,9 @@ class ChunkFailedError(Exception):
     """Ein Abschnitt blieb nach allen Versuchen ohne brauchbares Ergebnis."""
 
 
-def rebuild_epub_from_cache(book, settings, cache, cover_png: bytes | None = None) -> Path:
+def rebuild_epub_from_cache(
+    book, settings, cache, cover_png: bytes | None = None, cover_enabled: bool | None = None
+) -> Path:
     """Baut das EPUB erneut aus dem Zwischenspeicher (z. B. nach Post-Editing im Dialog).
 
     Nutzt nur bereits erfolgreiche Übersetzungen (STATUS_DONE); fehlgeschlagene
@@ -581,7 +585,9 @@ def rebuild_epub_from_cache(book, settings, cache, cover_png: bytes | None = Non
     out_path = settings.resolved_output_dir() / epub_builder.output_filename(
         book.title, bilingual=bool(getattr(settings, "bilingual", False)), target_lang=target_lang
     )
-    cover_png = cover_mod.resolve_cover_png(book, cover_png)
+    if cover_enabled is None:
+        cover_enabled = bool(getattr(settings, "cover_enabled", True))
+    cover_png = cover_mod.resolve_cover_png(book, cover_png) if cover_enabled else None
     chapter_titles_de = getattr(cache, "chapter_titles", None) or None
     summaries = getattr(cache, "summaries", None) or None
     result = epub_builder.build_epub(

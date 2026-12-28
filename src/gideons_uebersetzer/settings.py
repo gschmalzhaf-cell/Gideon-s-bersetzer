@@ -167,6 +167,7 @@ class Settings:
     target_lang: str = "de"  # "de", "en", "fr", "es", "it"
     style_profile: str = "literary"  # "literary", "nonfiction", "technical"
     bilingual: bool = False  # Zweisprachiges EPUB (Original + Deutsch)
+    cover_enabled: bool = True
     summaries: bool = False  # Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen
     tts: bool = False  # Hörbuch erzeugen (WAV pro Kapitel via Piper, optional installiert)
     tts_voice: str = ""  # leer = Default-Stimme je Zielsprache (z. B. de_DE-thorsten-medium)

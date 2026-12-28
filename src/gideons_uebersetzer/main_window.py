@@ -198,6 +198,7 @@ class _Worker(QThread):
                         cancel_event=self.cancel_event,
                         glossary=load_glossary(self.settings.glossary_path),
                         retry_failed=self.retry_failed,
+                        cover_enabled=self.settings.cover_enabled,
                     )
                     result = pipeline.run()
                     results.append({"path": doc_path, "ok": True, "result": result, "error": None})
@@ -560,6 +561,11 @@ class SettingsDialog(QDialog):
         self.chk_bilingual.setChecked(settings.bilingual)
         form_quality.addRow("Ausgabeformat:", self.chk_bilingual)
 
+        self.chk_cover = QCheckBox("Deckbilder übernehmen oder automatisch generieren")
+        self.chk_cover.setToolTip("Ausgeschaltet werden sowohl vorhandene als auch automatisch generierte Deckbilder.")
+        self.chk_cover.setChecked(settings.cover_enabled)
+        form_quality.addRow("Cover:", self.chk_cover)
+
         self.chk_summaries = QCheckBox("Kapitel-Zusammenfassungen als Extra-Kapitel ans EPUB anhängen")
         self.chk_summaries.setChecked(settings.summaries)
         form_quality.addRow("Zusammenfassungen:", self.chk_summaries)
@@ -826,6 +832,7 @@ class SettingsDialog(QDialog):
         s.style_profile = self.cmb_style.currentData()
         s.auto_glossary = self.chk_auto_glossary.isChecked()
         s.bilingual = self.chk_bilingual.isChecked()
+        s.cover_enabled = self.chk_cover.isChecked()
         s.summaries = self.chk_summaries.isChecked()
         s.tts = self.chk_tts.isChecked()
         s.tts_voice = self.txt_tts_voice.text().strip()

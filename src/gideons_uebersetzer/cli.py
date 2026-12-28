@@ -272,7 +272,7 @@ def _cmd_uebersetzen(args) -> int:
                 cancel_event=threading.Event(),
                 glossary=load_glossary(settings.glossary_path),
                 retry_failed=args.retry_failed,
-                cover_enabled=not args.no_cover,
+                cover_enabled=not args.no_cover and bool(getattr(settings, "cover_enabled", True)),
             )
             try:
                 result = pipeline.run()
@@ -432,7 +432,9 @@ def _cmd_rebuild(args) -> int:
     except pdf_reader.PdfError as exc:
         print(f"Fehler: {exc}")
         return 1
-    out = rebuild_epub_from_cache(book, settings, cache)
+    out = rebuild_epub_from_cache(
+        book, settings, cache, cover_enabled=False if args.no_cover else None
+    )
     chk = epub_check.check_epub(out)
     print(f"EPUB neu erzeugt: {out}")
     print(chk.summary_line())
@@ -530,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rb = sub.add_parser("rebuild", help="EPUB aus vorhandenem Zwischenspeicher neu erzeugen "
                                           "(z. B. nach manuellem Post-Editing der cache.json)")
     p_rb.add_argument("dokument", help="Pfad zum Quelldokument (PDF/EPUB/DOCX)")
+    p_rb.add_argument("--no-cover", action="store_true", help="Keine Deckbilder übernehmen oder generieren")
     p_rb.set_defaults(func=_cmd_rebuild)
 
     p_conn = sub.add_parser("verbindung", help="Mistral-API-Verbindung testen (Schlüssel, Erreichbarkeit, Modell) – "

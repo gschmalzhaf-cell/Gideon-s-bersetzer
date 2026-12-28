@@ -74,6 +74,21 @@ def test_pipeline_full_run(tmp_path, sample_pdf):
     assert pipe.cache.cache_file.is_file()
 
 
+def test_pipeline_cover_setting_disables_cover(tmp_path, sample_pdf):
+    import zipfile
+
+    book = pdf_reader.extract_book(sample_pdf)
+    s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), cover_enabled=False)
+    cache = TranslationCache(sample_pdf, TranslationCache.cache_file_for(sample_pdf, tmp_path))
+    pipe = TranslationPipeline(
+        book=book, translator=ScriptedTranslator(), settings=s, cache=cache, cancel_event=threading.Event()
+    )
+    assert pipe.cover_png is None
+    result = pipe.run()
+    with zipfile.ZipFile(result.output_path) as zf:
+        assert not any("cover" in name for name in zf.namelist())
+
+
 def test_pipeline_clears_cache_when_disabled(tmp_path, sample_pdf):
     book = pdf_reader.extract_book(sample_pdf)
     s = settings_mod.Settings(chunk_size=40, output_dir=str(tmp_path), keep_cache_after_success=False)
@@ -266,6 +281,11 @@ def test_rebuild_epub_from_cache(tmp_path, sample_pdf):
         assert "EPUB/chap_summaries.xhtml" in names
         assert "Gespeicherte Zusammenfassung." in zf.read("EPUB/chap_summaries.xhtml").decode("utf-8")
         assert any("cover" in n for n in names)
+
+    s.cover_enabled = False
+    out = rebuild_epub_from_cache(book, s, loaded)
+    with zipfile.ZipFile(out) as zf:
+        assert not any("cover" in name for name in zf.namelist())
 
 
 def test_pipeline_tts_audio_dir(monkeypatch, tmp_path, sample_pdf):
